@@ -1,0 +1,268 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * "Warm glow" tokens (DESIGN.md → Visual design). Values are HSL triplets so
+ * Tailwind can add opacity (`bg-primary/90`). The shadcn tokens are mapped to
+ * these so components/ui/* match without restyling each one.
+ */
+@layer base {
+  :root {
+    color-scheme: light;
+
+    /* Page peach #F3D8C7, surface #F8E6DA, ink #111111, muted #6A5650 */
+    --background: 23 65% 87%;
+    --foreground: 0 0% 7%;
+    --card: 24 68% 91%;
+    --card-foreground: 0 0% 7%;
+    --popover: 24 68% 91%;
+    --popover-foreground: 0 0% 7%;
+    /* Primary button: ink fill, cream text */
+    --primary: 0 0% 7%;
+    --primary-foreground: 25 52% 91%;
+    --secondary: 24 68% 91%;
+    --secondary-foreground: 0 0% 7%;
+    --muted: 24 68% 91%;
+    --muted-foreground: 14 14% 37%;
+    /* Hover wash: ink at ~6% on the page */
+    --accent: 23 42% 82%;
+    --accent-foreground: 0 0% 7%;
+    --destructive: 4 76% 40%;
+    --destructive-foreground: 25 52% 91%;
+    /* Rule lines: ink at ~15% on the page */
+    --border: 23 29% 75%;
+    --input: 23 29% 75%;
+    --ring: 0 0% 7%;
+    --radius: 0.25rem;
+
+    /* Glow colours (decorative only; text never sits on them for contrast) */
+    --glow-orange: 21 86% 58%;
+    --glow-coral: 358 75% 59%;
+    --glow-magenta: 321 48% 54%;
+    --glow-purple: 267 45% 58%;
+    --glow-periwinkle: 225 45% 61%;
+    --glow-opacity: 0.8;
+    --wash-opacity: 0.22;
+    --grain-opacity: 0.5;
+    /* Ticked set tint: orange at ~12% */
+    --tick-alpha: 0.12;
+    /* Floating dock (T2.2) */
+    --dock: 23 65% 87%;
+
+    --chart-1: var(--glow-orange);
+    --chart-2: var(--glow-coral);
+    --chart-3: var(--glow-magenta);
+    --chart-4: var(--glow-purple);
+    --chart-5: var(--glow-periwinkle);
+  }
+
+  .dark {
+    color-scheme: dark;
+
+    /* Plum-black #16111A, surface #1F1824, ink #F4E6DC, muted = ink at ~60% */
+    --background: 273 21% 8%;
+    --foreground: 25 52% 91%;
+    --card: 275 20% 12%;
+    --card-foreground: 25 52% 91%;
+    --popover: 275 20% 12%;
+    --popover-foreground: 25 52% 91%;
+    /* Primary button inverted: light fill, dark text */
+    --primary: 25 52% 91%;
+    --primary-foreground: 273 21% 8%;
+    --secondary: 275 20% 12%;
+    --secondary-foreground: 25 52% 91%;
+    --muted: 275 20% 12%;
+    --muted-foreground: 14 6% 58%;
+    --accent: 275 20% 16%;
+    --accent-foreground: 25 52% 91%;
+    --destructive: 5 100% 75%;
+    --destructive-foreground: 273 21% 8%;
+    --border: 300 6% 20%;
+    --input: 300 6% 20%;
+    --ring: 25 52% 91%;
+
+    --glow-opacity: 0.45;
+    --wash-opacity: 0.14;
+    --grain-opacity: 0.3;
+    --tick-alpha: 0.18;
+    /* Lifted plum #271D2E */
+    --dock: 275 25% 15%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+
+  /*
+   * Background wash: faint orange bottom-left, purple bottom-right. A fixed
+   * layer behind everything (background-attachment: fixed is unreliable on
+   * phones).
+   */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(
+        60% 50% at 0% 100%,
+        hsl(var(--glow-orange) / var(--wash-opacity)),
+        transparent 70%
+      ),
+      radial-gradient(
+        60% 50% at 100% 100%,
+        hsl(var(--glow-purple) / var(--wash-opacity)),
+        transparent 70%
+      );
+  }
+}
+
+@layer components {
+  /* Film grain: one fixed layer over the page, SVG noise, no image files. */
+  .grain {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    pointer-events: none;
+    opacity: var(--grain-opacity);
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 220px 220px;
+  }
+
+  /* Page glow: orange → coral → magenta → purple → periwinkle, blurred. */
+  .glow {
+    opacity: var(--glow-opacity);
+    filter: blur(48px);
+    background:
+      radial-gradient(
+        32% 60% at 18% 58%,
+        hsl(var(--glow-orange)),
+        transparent 70%
+      ),
+      radial-gradient(
+        30% 62% at 36% 50%,
+        hsl(var(--glow-coral)),
+        transparent 70%
+      ),
+      radial-gradient(
+        30% 62% at 54% 48%,
+        hsl(var(--glow-magenta)),
+        transparent 70%
+      ),
+      radial-gradient(
+        30% 62% at 70% 50%,
+        hsl(var(--glow-purple)),
+        transparent 70%
+      ),
+      radial-gradient(
+        28% 58% at 86% 56%,
+        hsl(var(--glow-periwinkle)),
+        transparent 70%
+      );
+  }
+
+  /* Active tab strip: the glow gradient as a thin line. */
+  .glow-strip {
+    background: linear-gradient(
+      90deg,
+      hsl(var(--glow-orange)),
+      hsl(var(--glow-coral)),
+      hsl(var(--glow-magenta)),
+      hsl(var(--glow-purple))
+    );
+  }
+
+  /* Active dock tab: a soft orange / purple bloom from the top edge. */
+  .tab-bloom {
+    background:
+      radial-gradient(
+        70% 90% at 35% 0%,
+        hsl(var(--glow-orange) / 0.22),
+        transparent 70%
+      ),
+      radial-gradient(
+        70% 90% at 65% 0%,
+        hsl(var(--glow-purple) / 0.2),
+        transparent 70%
+      );
+  }
+
+  /* Floating dock: a warm glow shadow. */
+  .dock-shadow {
+    box-shadow:
+      0 12px 32px -10px hsl(var(--glow-orange) / 0.45),
+      0 8px 28px -12px hsl(var(--glow-purple) / 0.4);
+  }
+
+  /* Glow orb: coral core → magenta → purple, periwinkle crescent. */
+  .glow-orb {
+    border-radius: 9999px;
+    filter: blur(28px);
+    background:
+      radial-gradient(
+        circle at 44% 42%,
+        hsl(var(--glow-coral)) 0%,
+        hsl(var(--glow-magenta)) 34%,
+        hsl(var(--glow-purple)) 56%,
+        transparent 66%
+      ),
+      radial-gradient(
+        circle at 58% 58%,
+        hsl(var(--glow-periwinkle)) 0%,
+        hsl(var(--glow-periwinkle)) 56%,
+        transparent 68%
+      );
+  }
+
+  /* Dark mode: plum → black, with a dim purple / periwinkle crescent. */
+  .dark .glow-orb {
+    background:
+      radial-gradient(
+        circle at 44% 42%,
+        hsl(285 30% 22%) 0%,
+        hsl(280 30% 10%) 38%,
+        hsl(0 0% 0%) 56%,
+        transparent 66%
+      ),
+      radial-gradient(
+        circle at 58% 58%,
+        hsl(var(--glow-purple) / 0.55) 0%,
+        hsl(var(--glow-periwinkle) / 0.45) 56%,
+        transparent 68%
+      );
+  }
+
+  /* Rest timer at zero: the progress line pulses once. */
+  .rest-pulse {
+    animation: rest-pulse 1.2s ease-out 1;
+  }
+
+  @keyframes rest-pulse {
+    0% {
+      opacity: 1;
+      transform: scaleY(1);
+    }
+    35% {
+      opacity: 0.35;
+      transform: scaleY(2.5);
+    }
+    100% {
+      opacity: 1;
+      transform: scaleY(1);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .rest-pulse {
+      animation: none;
+    }
+  }
+}
