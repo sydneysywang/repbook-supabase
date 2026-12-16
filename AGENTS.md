@@ -16,13 +16,15 @@ Repbook is a calm, simple workout logger. It's a practice project for the Turing
 
 ## How to work in this repo
 
-- **One task per session.** Work only on the task the user names from `docs/features.md` (e.g. "T3.2"). Read its acceptance criteria first. Create its branch from an up-to-date `main` (`git switch main && git pull && git switch -c <branch>`; later tasks of the same feature reuse its branch). When done: run `npm run lint` and `npm run build`, tick the task in `docs/features.md`, commit, push the feature branch as a backup (`git push -u origin <branch>`), then **stop**: list what the user should check in the browser. Don't open a PR after a task.
+- **One task per session.** Work only on the task the user names from `docs/features.md` (e.g. "T3.2"). Read its acceptance criteria first. Create its branch from an up-to-date `main` (`git switch main && git pull && git switch -c <branch>`; later tasks of the same feature reuse its branch). When done: run `npm run lint` and `npm run build` (and `npm test` once issue #6 adds it), tick the task in `docs/features.md`, commit, push the feature branch as a backup (`git push -u origin <branch>`), then **stop**: list what the user should check in the browser. Don't open a PR after a task.
+- **GitHub issues:** a session can work on one named issue instead of a task (e.g. "Fix issue #6"), on its own `fix/<number>-<short-name>` branch. Follow "How to fix a GitHub issue" in `docs/features.md`; there's no separate milestone check.
+- **Code review:** run the `ai-code-reviewer` agent once per branch, after the automated checks pass and before the browser check (in the milestone check for a feature, in the same session for an issue). Confirm each finding is real, fix Critical and Warning, list Suggestions for the user, then repeat the automated checks. Skip it for docs-only branches.
 - **Milestone checks** run in their own session on the feature branch after its last task, **before** the PR: follow the "Milestone check" steps in `docs/features.md`. Failures are fixed on the same branch.
-- **One PR per feature**, opened only after its milestone check passes. **Never open a PR until the user has checked it in the browser and explicitly says to**; then open it with `gh pr create`. The user merges.
+- **One PR per feature or issue**, opened only after its milestone check (feature) or "Done when" list (issue) passes. **Never open a PR until the user has checked it in the browser and explicitly says to**; then open it with `gh pr create`. The user merges.
 - **Ask before adding any library.** Already approved: everything in `package.json` (the Next.js + Supabase starter's set plus the `supabase` CLI).
 - `.npmrc` sets `min-release-age=7`: npm won't install versions published less than 7 days ago. That's why `next` is pinned to 16.4.6.
 - Runs locally only: `npm run dev` at http://localhost:3000. No deployment step, no public URL.
-- Before finishing any task: `npm run lint` and `npm run build` pass.
+- Before finishing any task or issue: `npm run lint` and `npm run build` pass, and `npm test` once issue #6 adds it.
 - Git history: the repo starts with the starter's "Initial commit from Create Next App", then the Session 0 setup commit (docs, versions, Supabase CLI). Those two were force-pushed once to the course repo; from then on `main` only changes through merged PRs. Never force-push `main`.
 
 ## Tech
@@ -171,7 +173,7 @@ Leaving a page doesn't unmount it: Next.js hides it with React `<Activity>` (up 
 
 Milestone checks run the parts that exist so far; the final check runs all of it. Test at phone width (browser dev tools device mode) and laptop width, in light and dark mode.
 
-- `npm run lint` and `npm run build` pass; `npm run dev` serves the app at localhost:3000.
+- `npm run lint` and `npm run build` pass (and `npm test` once issue #6 adds it); `npm run dev` serves the app at localhost:3000.
 - **Auth:** sign up a new account on `/auth/sign-up`, confirm, sign out, sign in. Signed out, `/`, `/history` and `/templates` land on `/auth/login`. Signed in, `/auth/login` goes to `/`.
 - **Isolation:** a second account sees none of the first account's templates, workouts, custom exercises or variations.
 - **Empty states:** a brand-new account sees a readable message on every page. `/nope`, `/history/fake-id` and `/templates/fake-id` show the friendly not-found message.

@@ -8,17 +8,30 @@ Status: `[ ]` not started · `[~]` in progress · `[x]` done (task committed on 
 
 1. Start a fresh Claude Code session in the repo folder.
 2. Prompt: **"Build task T<n.m> from docs/features.md."**
-3. Claude reads AGENTS.md, DESIGN.md and the task, switches to the feature's branch (creating it from an up-to-date `main` for the feature's first task), builds the task, checks every acceptance criterion (AC), runs `npm run lint` and `npm run build`, ticks the task here, commits, pushes the feature branch as a backup, and lists what to check in the browser. It does **not** open a PR.
+3. Claude reads AGENTS.md, DESIGN.md and the task, switches to the feature's branch (creating it from an up-to-date `main` for the feature's first task), builds the task, checks every acceptance criterion (AC), runs `npm run lint` and `npm run build` (and `npm test` once issue #6 adds it), ticks the task here, commits, pushes the feature branch as a backup, and lists what to check in the browser. It does **not** open a PR.
 4. You check the change in the browser. The next task of the feature continues on the same branch.
 
 ## How to run a milestone check
 
 1. Fresh session on the feature branch, after all of the feature's tasks are done and committed. First merge the latest `main` into it (merge, not rebase, since the branch is already pushed): `git switch main && git pull && git switch - && git merge main`.
 2. Prompt: **"Run milestone check M<n> from docs/features.md."**
-3. Claude runs `npm run lint` and `npm run build`, starts `npm run dev`, and walks through the feature's ACs **plus** the AGENTS.md verification items for every earlier feature (regression check) at phone and laptop width, light and dark.
-4. It records the result under the milestone below (date, pass/fail, anything found) and commits and pushes it on the feature branch. Failures are fixed on the same branch, then the milestone is re-checked.
-5. Once the milestone passes and you've checked it in the browser, tell Claude to open the feature's PR (one PR per feature, including the milestone result; it never opens one before you say so).
-6. You review and merge the PR on GitHub (or ask Claude to merge it with `gh pr merge` once you've reviewed it).
+3. Claude runs the automated checks: `npm run lint`, `npm run build`, and `npm test` once issue #6 adds it.
+4. Claude runs the `ai-code-reviewer` agent on the whole branch and confirms each finding is real. It fixes the Critical and Warning ones, repeats step 3, commits the fixes, and lists the Suggestions for you to decide. (Docs-only branches skip this.)
+5. Claude starts `npm run dev` and walks through the feature's ACs **plus** the AGENTS.md verification items for every earlier feature (regression check) at phone and laptop width, light and dark.
+6. It records the result under the milestone below (date, pass/fail, review outcome, anything found) and commits and pushes it on the feature branch. Failures are fixed on the same branch, then the milestone is re-checked.
+7. Once the milestone passes and you've checked it in the browser, tell Claude to open the feature's PR (one PR per feature, including the milestone result; it never opens one before you say so).
+8. You review and merge the PR on GitHub (or ask Claude to merge it with `gh pr merge` once you've reviewed it).
+
+## How to fix a GitHub issue
+
+One issue per session and branch, with no separate milestone session. Prompt: **"Fix issue #<number>."**
+
+1. **Build:** in a fresh session, Claude reads the issue, creates `fix/<number>-<short-name>` from an up-to-date `main`, builds the fix and commits it.
+2. **Automated checks:** `npm run lint`, `npm run build`, and `npm test` once issue #6 adds it.
+3. **Review:** Claude runs the `ai-code-reviewer` agent on the whole branch. (Docs-only branches skip this.)
+4. **Fix the findings:** Claude confirms each finding is real, fixes the Critical and Warning ones, and lists the Suggestions for you to decide. It repeats step 2, commits, and pushes the branch as a backup.
+5. **Check it works:** Claude goes through the issue's "Done when" list, fixes anything that fails on the same branch and checks again, then stops and lists what to check in the browser.
+6. **PR:** once you've checked it and say so, Claude opens the PR with `Closes #<number>` in the description. CI runs on it once issue #7 adds it. You review and merge.
 
 ---
 
