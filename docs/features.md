@@ -24,9 +24,9 @@ Status: `[ ]` not started · `[~]` in progress · `[x]` done (task committed on 
 
 ## How to fix a GitHub issue
 
-One issue per session and branch, with no separate milestone session. Prompt: **"Fix issue #<number>."**
+One issue per session and branch, with no separate milestone session. Take the first unticked issue in [Issue fix order](#issue-fix-order). Prompt: **"Fix issue #<number>."**
 
-1. **Build:** in a fresh session, Claude reads the issue, creates `fix/<number>-<short-name>` from an up-to-date `main`, builds the fix and commits it.
+1. **Build:** in a fresh session, Claude reads the issue, creates `fix/<number>-<short-name>` from an up-to-date `main`, builds the fix, ticks the issue in [Issue fix order](#issue-fix-order) and commits it.
 2. **Automated checks:** `npm run lint`, `npm run build`, and `npm test` once issue #6 adds it.
 3. **Review:** Claude runs the `ai-code-reviewer` agent on the whole branch. (Docs-only branches skip this.)
 4. **Fix the findings:** Claude confirms each finding is real, fixes the Critical and Warning ones, and lists the Suggestions for you to decide. It repeats step 2, commits, and pushes the branch as a backup.
@@ -192,6 +192,40 @@ Branch: `docs/readme`
   - Automated: `main` merged in (already up to date); lint and build pass; dev server serves the app at localhost:3000; all 5 migrations local and remote, each table with RLS enabled, four `authenticated` policies and the `authenticated` grants, matching DESIGN.md's schema section; signed-out reads refused and inserts rejected on all five tables; signed out, `/`, `/workout`, `/history`, `/history/fake-id`, `/templates`, `/templates/new`, `/templates/fake-id`, `/templates/fake-id/edit`, `/about` → `/auth/login`; every `/auth/*` page public (200); `/nope` → 404 with the friendly "Nothing here" + "Go home"; tab title "Repbook"; no `.env` file other than `.env.example` tracked or in history.
   - Since the M8 merge, only the README, its screenshots and this file changed, so the code checks of M1–M8 still hold. README (T9.1): the screenshots it shows exist in `docs/screenshots/`; the sign-up PR link points to PR #2 (`feature/signup-and-schema`, merged 2026-12-07).
   - Browser (phone + laptop, light + dark), checked by the user: the full AGENTS.md verification checklist; the user gave the go-ahead to open the PR (2026-12-08).
+
+---
+
+## Issue fix order
+
+Open issues from the 2026-12-16 audit and earlier, in the order to fix them. Start each one in a fresh session with **"Fix issue #<number>."** Take the first unticked one; the fix's branch ticks it, so it's ticked on `main` once its PR is merged. Data loss comes first, then medium bugs, then groundwork, then polish.
+
+**1. Safety net**
+- [ ] #6 Vitest unit tests (includes the "Lat Pull Down" duplicate-name fix)
+
+**2. Data loss or misleading the user (priority: high)**
+- [ ] #12 Unsaved sets lost after a session timeout; Sign out ends every device
+- [ ] #13 A later successful save hides an earlier failed one (before #8)
+- [ ] #1 Template edits lost from two tabs (includes refreshing exercises and variations on tab return)
+- [ ] #2 Being offline looks like being signed out
+
+**3. Medium**
+- [ ] #3 Past workout edits lost from two tabs (after #1: reuses its conflict handling)
+- [ ] #14 Finishing on two screens saves the workout twice
+- [ ] #5 Return to the original page after signing in
+- [ ] #4 Browse exercises overlay doesn't trap focus
+
+**4. Groundwork, in this order**
+- [ ] #7 Playwright test and CI (after #6)
+- [ ] #8 Split `lib/store.tsx` (after #6, #7, #13)
+- [ ] #9 React Compiler (after #8)
+
+**5. Polish, performance, features**
+- [ ] #15 Start button on the Templates pages
+- [ ] #10 Page-shaped loading skeletons
+- [ ] #16 Load only recent history (after #8 and #3)
+- [ ] #11 Progress chart
+
+New issues go into this list where their priority fits.
 
 ---
 
