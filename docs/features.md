@@ -8,17 +8,30 @@ Status: `[ ]` not started · `[~]` in progress · `[x]` done (task committed on 
 
 1. Start a fresh Claude Code session in the repo folder.
 2. Prompt: **"Build task T<n.m> from docs/features.md."**
-3. Claude reads AGENTS.md, DESIGN.md and the task, switches to the feature's branch (creating it from an up-to-date `main` for the feature's first task), builds the task, checks every acceptance criterion (AC), runs `npm run lint` and `npm run build`, ticks the task here, commits, pushes the feature branch as a backup, and lists what to check in the browser. It does **not** open a PR.
+3. Claude reads AGENTS.md, DESIGN.md and the task, switches to the feature's branch (creating it from an up-to-date `main` for the feature's first task), builds the task, checks every acceptance criterion (AC), runs `npm run lint` and `npm run build` (and `npm test` once issue #6 adds it), ticks the task here, commits, pushes the feature branch as a backup, and lists what to check in the browser. It does **not** open a PR.
 4. You check the change in the browser. The next task of the feature continues on the same branch.
 
 ## How to run a milestone check
 
 1. Fresh session on the feature branch, after all of the feature's tasks are done and committed. First merge the latest `main` into it (merge, not rebase, since the branch is already pushed): `git switch main && git pull && git switch - && git merge main`.
 2. Prompt: **"Run milestone check M<n> from docs/features.md."**
-3. Claude runs `npm run lint` and `npm run build`, starts `npm run dev`, and walks through the feature's ACs **plus** the AGENTS.md verification items for every earlier feature (regression check) at phone and laptop width, light and dark.
-4. It records the result under the milestone below (date, pass/fail, anything found) and commits and pushes it on the feature branch. Failures are fixed on the same branch, then the milestone is re-checked.
-5. Once the milestone passes and you've checked it in the browser, tell Claude to open the feature's PR (one PR per feature, including the milestone result; it never opens one before you say so).
-6. You review and merge the PR on GitHub (or ask Claude to merge it with `gh pr merge` once you've reviewed it).
+3. Claude runs the automated checks: `npm run lint`, `npm run build`, and `npm test` once issue #6 adds it.
+4. Claude runs the `ai-code-reviewer` agent on the whole branch and confirms each finding is real. It fixes the Critical and Warning ones, repeats step 3, commits the fixes, and lists the Suggestions for you to decide. (Docs-only branches skip this.)
+5. Claude starts `npm run dev` and walks through the feature's ACs **plus** the AGENTS.md verification items for every earlier feature (regression check) at phone and laptop width, light and dark.
+6. It records the result under the milestone below (date, pass/fail, review outcome, anything found) and commits and pushes it on the feature branch. Failures are fixed on the same branch, then the milestone is re-checked.
+7. Once the milestone passes and you've checked it in the browser, tell Claude to open the feature's PR (one PR per feature, including the milestone result; it never opens one before you say so).
+8. You review and merge the PR on GitHub (or ask Claude to merge it with `gh pr merge` once you've reviewed it).
+
+## How to fix a GitHub issue
+
+One issue per session and branch, with no separate milestone session. Take the first unticked issue in [Issue fix order](#issue-fix-order). Prompt: **"Fix issue #<number>."**
+
+1. **Build:** in a fresh session, Claude reads the issue, creates `fix/<number>-<short-name>` from an up-to-date `main`, builds the fix, ticks the issue in [Issue fix order](#issue-fix-order) and commits it.
+2. **Automated checks:** `npm run lint`, `npm run build`, and `npm test` once issue #6 adds it.
+3. **Review:** Claude runs the `ai-code-reviewer` agent on the whole branch. (Docs-only branches skip this.)
+4. **Fix the findings:** Claude confirms each finding is real, fixes the Critical and Warning ones, and lists the Suggestions for you to decide. It repeats step 2, commits, and pushes the branch as a backup.
+5. **Check it works:** Claude goes through the issue's "Done when" list and fixes anything that fails on the same branch. After any fix, it repeats step 2, commits and pushes, then checks again. Once everything passes and the working tree is clean, it stops, lists what to check in the browser, and asks you to confirm before it opens a PR.
+6. **PR:** if your check finds a problem, Claude fixes it and repeats step 5 before asking again. Once you've checked it and say so, Claude opens the PR with `Closes #<number>` in the description. CI runs on it once issue #7 adds it. You review and merge.
 
 ---
 
@@ -179,6 +192,40 @@ Branch: `docs/readme`
   - Automated: `main` merged in (already up to date); lint and build pass; dev server serves the app at localhost:3000; all 5 migrations local and remote, each table with RLS enabled, four `authenticated` policies and the `authenticated` grants, matching DESIGN.md's schema section; signed-out reads refused and inserts rejected on all five tables; signed out, `/`, `/workout`, `/history`, `/history/fake-id`, `/templates`, `/templates/new`, `/templates/fake-id`, `/templates/fake-id/edit`, `/about` → `/auth/login`; every `/auth/*` page public (200); `/nope` → 404 with the friendly "Nothing here" + "Go home"; tab title "Repbook"; no `.env` file other than `.env.example` tracked or in history.
   - Since the M8 merge, only the README, its screenshots and this file changed, so the code checks of M1–M8 still hold. README (T9.1): the screenshots it shows exist in `docs/screenshots/`; the sign-up PR link points to PR #2 (`feature/signup-and-schema`, merged 2026-12-07).
   - Browser (phone + laptop, light + dark), checked by the user: the full AGENTS.md verification checklist; the user gave the go-ahead to open the PR (2026-12-08).
+
+---
+
+## Issue fix order
+
+Open issues from the 2026-12-16 audit and earlier, in the order to fix them. Start each one in a fresh session with **"Fix issue #<number>."** Take the first unticked one; the fix's branch ticks it, so it's ticked on `main` once its PR is merged. Data loss comes first, then medium bugs, then groundwork, then polish.
+
+**1. Safety net**
+- [ ] #6 Vitest unit tests (includes the "Lat Pull Down" duplicate-name fix)
+
+**2. Data loss or misleading the user (priority: high)**
+- [ ] #12 Unsaved sets lost after a session timeout; Sign out ends every device
+- [ ] #13 A later successful save hides an earlier failed one (before #8)
+- [ ] #1 Template edits lost from two tabs (includes refreshing exercises and variations on tab return)
+- [ ] #2 Being offline looks like being signed out
+
+**3. Medium**
+- [ ] #3 Past workout edits lost from two tabs (after #1: reuses its conflict handling)
+- [ ] #14 Finishing on two screens saves the workout twice
+- [ ] #5 Return to the original page after signing in
+- [ ] #4 Browse exercises overlay doesn't trap focus
+
+**4. Groundwork, in this order**
+- [ ] #7 Playwright test and CI (after #6)
+- [ ] #8 Split `lib/store.tsx` (after #6, #7, #13)
+- [ ] #9 React Compiler (after #8)
+
+**5. Polish, performance, features**
+- [ ] #15 Start button on the Templates pages
+- [ ] #10 Page-shaped loading skeletons
+- [ ] #16 Load only recent history (after #8 and #3)
+- [ ] #11 Progress chart
+
+New issues go into this list where their priority fits.
 
 ---
 
