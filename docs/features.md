@@ -8,14 +8,14 @@ Status: `[ ]` not started · `[~]` in progress · `[x]` done (task committed on 
 
 1. Start a fresh Claude Code session in the repo folder.
 2. Prompt: **"Build task T<n.m> from docs/features.md."**
-3. Claude reads AGENTS.md, DESIGN.md and the task, switches to the feature's branch (creating it from an up-to-date `main` for the feature's first task), builds the task, checks every acceptance criterion (AC), runs `npm run lint` and `npm run build` (and `npm test` once issue #6 adds it), ticks the task here, commits, pushes the feature branch as a backup, and lists what to check in the browser. It does **not** open a PR.
+3. Claude reads AGENTS.md, DESIGN.md and the task, switches to the feature's branch (creating it from an up-to-date `main` for the feature's first task), builds the task, checks every acceptance criterion (AC), runs `npm run lint`, `npm run build` and `npm test`, ticks the task here, commits, pushes the feature branch as a backup, and lists what to check in the browser. It does **not** open a PR.
 4. You check the change in the browser. The next task of the feature continues on the same branch.
 
 ## How to run a milestone check
 
 1. Fresh session on the feature branch, after all of the feature's tasks are done and committed. First merge the latest `main` into it (merge, not rebase, since the branch is already pushed): `git switch main && git pull && git switch - && git merge main`.
 2. Prompt: **"Run milestone check M<n> from docs/features.md."**
-3. Claude runs the automated checks: `npm run lint`, `npm run build`, and `npm test` once issue #6 adds it.
+3. Claude runs the automated checks: `npm run lint`, `npm run build` and `npm test`.
 4. Claude runs the `ai-code-reviewer` agent on the whole branch and confirms each finding is real. It fixes the Critical and Warning ones, repeats step 3, commits the fixes, and lists the Suggestions for you to decide. (Docs-only branches skip this.)
 5. Claude starts `npm run dev` and walks through the feature's ACs **plus** the AGENTS.md verification items for every earlier feature (regression check) at phone and laptop width, light and dark.
 6. It records the result under the milestone below (date, pass/fail, review outcome, anything found) and commits and pushes it on the feature branch. Failures are fixed on the same branch, then the milestone is re-checked.
@@ -27,7 +27,7 @@ Status: `[ ]` not started · `[~]` in progress · `[x]` done (task committed on 
 One issue per session and branch, with no separate milestone session. Take the first unticked issue in [Issue fix order](#issue-fix-order). Prompt: **"Fix issue #<number>."**
 
 1. **Build:** in a fresh session, Claude reads the issue, creates `fix/<number>-<short-name>` from an up-to-date `main`, builds the fix, ticks the issue in [Issue fix order](#issue-fix-order) and commits it.
-2. **Automated checks:** `npm run lint`, `npm run build`, and `npm test` once issue #6 adds it.
+2. **Automated checks:** `npm run lint`, `npm run build` and `npm test`.
 3. **Review:** Claude runs the `ai-code-reviewer` agent on the whole branch. (Docs-only branches skip this.)
 4. **Fix the findings:** Claude confirms each finding is real, fixes the Critical and Warning ones, and lists the Suggestions for you to decide. It repeats step 2, commits, and pushes the branch as a backup.
 5. **Check it works:** Claude goes through the issue's "Done when" list and fixes anything that fails on the same branch. After any fix, it repeats step 2, commits and pushes, then checks again. Once everything passes and the working tree is clean, it stops, lists what to check in the browser, and asks you to confirm before it opens a PR.
@@ -200,7 +200,7 @@ Branch: `docs/readme`
 Open issues from the 2026-12-16 audit and earlier, in the order to fix them. Start each one in a fresh session with **"Fix issue #<number>."** Take the first unticked one; the fix's branch ticks it, so it's ticked on `main` once its PR is merged. Data loss comes first, then medium bugs, then groundwork, then polish.
 
 **1. Safety net**
-- [ ] #6 Vitest unit tests (includes the "Lat Pull Down" duplicate-name fix)
+- [x] #6 Vitest unit tests (includes the "Lat Pull Down" duplicate-name fix)
 
 **2. Data loss or misleading the user (priority: high)**
 - [ ] #12 Unsaved sets lost after a session timeout; Sign out ends every device
