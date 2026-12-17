@@ -1366,9 +1366,12 @@ function useWorkoutSync(
           const problem = await describeWorkoutFailure(error);
           // One message per run of failures; a timed-out session is shown
           // again after a dismissal, as edits made since won't save either.
-          if (!failing.current || problem.kind === "session") {
+          if (!failing.current) {
             setSaveProblem(problem);
             failing.current = problem;
+          } else if (problem.kind === "session") {
+            const shown = failing.current;
+            setSaveProblem((p) => p ?? shown);
           }
           // Try again later, unless a newer change already queued a save.
           if (problem.kind !== "session" && !timer.current) {
