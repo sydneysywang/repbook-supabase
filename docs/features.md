@@ -30,8 +30,8 @@ One issue per session and branch, with no separate milestone session. Prompt: **
 2. **Automated checks:** `npm run lint`, `npm run build`, and `npm test` once issue #6 adds it.
 3. **Review:** Claude runs the `ai-code-reviewer` agent on the whole branch. (Docs-only branches skip this.)
 4. **Fix the findings:** Claude confirms each finding is real, fixes the Critical and Warning ones, and lists the Suggestions for you to decide. It repeats step 2, commits, and pushes the branch as a backup.
-5. **Check it works:** Claude goes through the issue's "Done when" list, fixes anything that fails on the same branch and checks again, then stops and lists what to check in the browser.
-6. **PR:** once you've checked it and say so, Claude opens the PR with `Closes #<number>` in the description. CI runs on it once issue #7 adds it. You review and merge.
+5. **Check it works:** Claude goes through the issue's "Done when" list and fixes anything that fails on the same branch. After any fix, it repeats step 2, commits and pushes, then checks again. Once everything passes and the working tree is clean, it stops, lists what to check in the browser, and asks you to confirm before it opens a PR.
+6. **PR:** if your check finds a problem, Claude fixes it and repeats step 5 before asking again. Once you've checked it and say so, Claude opens the PR with `Closes #<number>` in the description. CI runs on it once issue #7 adds it. You review and merge.
 
 ---
 
