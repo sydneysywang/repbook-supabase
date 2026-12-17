@@ -7,6 +7,9 @@ export default defineConfig({
     alias: { "@": fileURLToPath(new URL("./", import.meta.url)) },
   },
   test: {
+    // A zone with clock changes, so the daylight-saving test checks something
+    // even on a machine set to UTC.
+    env: { TZ: "Europe/Vilnius" },
     include: ["**/*.test.ts"],
     exclude: ["node_modules/**", ".next/**"],
   },
