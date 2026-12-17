@@ -1370,8 +1370,11 @@ function useWorkoutSync(
             setSaveProblem(problem);
             failing.current = problem;
           } else if (problem.kind === "session") {
+            // Becomes the run's message (it may have started as another
+            // kind), replacing that one or an empty banner, nothing else.
             const shown = failing.current;
-            setSaveProblem((p) => p ?? shown);
+            failing.current = problem;
+            setSaveProblem((p) => (p === null || p === shown ? problem : p));
           }
           // Try again later, unless a newer change already queued a save.
           if (problem.kind !== "session" && !timer.current) {
