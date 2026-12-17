@@ -10,13 +10,13 @@ export function cleanName(name: string): string {
 }
 
 /**
- * The form used to compare names, so close matches count as the same name:
- * case, accents, punctuation, spacing, word order and a plural "s" are
- * ignored. "bench press barbell", "Barbell bench-press" and
- * "Bench Press (Barbell)" all match; so do "Pull-up", "pullups" and "Pull Up".
- * Spacing that splits a word ("Lat Pull Down" vs "Lat Pulldown") changes this
- * key, because the words are sorted: namesMatch also compares the words in
- * their original order.
+ * One of the two keys namesMatch compares (namesMatch is the full name rule):
+ * the name's words sorted and joined, ignoring case, accents, punctuation,
+ * word order and a plural "s". "bench press barbell", "Barbell bench-press"
+ * and "Bench Press (Barbell)" get the same key; so do "Pull-up", "pullups"
+ * and "Pull Up". A space that splits a word changes it ("Lat Pull Down" vs
+ * "Lat Pulldown"), so use namesMatch to compare names. An empty key means the
+ * name has no letter or number.
  */
 export function nameKey(name: string): string {
   return nameWords(name).sort().join("");
