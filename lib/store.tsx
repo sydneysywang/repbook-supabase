@@ -565,10 +565,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (!current || isBuiltInId(id)) {
           return fail("Built-in exercises can't be renamed.");
         }
-        const problem = nameProblem(name, liveExercises, "exercise", id);
-        if (problem) return fail(problem);
+        // Unchanged first: a name saved before a stricter rule stays valid.
         const cleaned = cleanName(name);
         if (cleaned === current.name) return ok(undefined);
+        const problem = nameProblem(name, liveExercises, "exercise", id);
+        if (problem) return fail(problem);
         setData(patchExercise(id, { name: cleaned }));
         save(
           `exercise:${id}`,
@@ -620,6 +621,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       renameVariation(id, name) {
         const current = variationById(id);
         if (!current) return fail("That variation no longer exists.");
+        // Unchanged first: a name saved before a stricter rule stays valid.
+        const cleaned = cleanName(name);
+        if (cleaned === current.name) return ok(undefined);
         const problem = nameProblem(
           name,
           liveVariationsOf(current.exerciseId),
@@ -627,8 +631,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           id,
         );
         if (problem) return fail(problem);
-        const cleaned = cleanName(name);
-        if (cleaned === current.name) return ok(undefined);
         setData(patchVariation(id, { name: cleaned }));
         save(
           `variation:${id}`,
