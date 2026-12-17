@@ -14,17 +14,33 @@ export function cleanName(name: string): string {
  * case, accents, punctuation, spacing, word order and a plural "s" are
  * ignored. "bench press barbell", "Barbell bench-press" and
  * "Bench Press (Barbell)" all match; so do "Pull-up", "pullups" and "Pull Up".
+ * Spacing that splits a word ("Lat Pull Down" vs "Lat Pulldown") changes this
+ * key, because the words are sorted: namesMatch also compares the words in
+ * their original order.
  */
 export function nameKey(name: string): string {
+  return nameWords(name).sort().join("");
+}
+
+/** The name's words in order: no accents, lower case, singular. */
+function nameWords(name: string): string[] {
   return name
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean)
-    .map(singular)
-    .sort()
-    .join("");
+    .map(singular);
+}
+
+/**
+ * True when two names count as the same: their nameKeys match (any word
+ * order), or their words joined in order match (any spacing, so
+ * "Lat Pull Down" = "Lat Pulldown").
+ */
+export function namesMatch(a: string, b: string): boolean {
+  if (nameKey(a) === nameKey(b)) return true;
+  return nameWords(a).join("") === nameWords(b).join("");
 }
 
 /** "raises" → "raise", "ups" → "up"; leaves "press" and short words alone. */
@@ -46,7 +62,7 @@ export function searchKey(text: string): string {
 
 /**
  * Checks a name against the rules: not empty, at most 60 characters, and
- * not already used by one of `existing` (a close match counts: see nameKey).
+ * not already used by one of `existing` (a close match counts: see namesMatch).
  * `what` names the thing in messages ("exercise", "variation", "template").
  */
 export function nameProblem(
@@ -60,10 +76,9 @@ export function nameProblem(
   if (cleaned.length > MAX_NAME_LENGTH) {
     return `Keep the name to ${MAX_NAME_LENGTH} characters or fewer.`;
   }
-  const key = nameKey(cleaned);
-  if (!key) return `Use at least one letter or number in the name.`;
+  if (!nameKey(cleaned)) return `Use at least one letter or number in the name.`;
   const taken = existing.find(
-    (item) => item.id !== exceptId && nameKey(item.name) === key,
+    (item) => item.id !== exceptId && namesMatch(item.name, cleaned),
   );
   if (taken) return `“${taken.name}” already exists. Pick another name.`;
   return null;
