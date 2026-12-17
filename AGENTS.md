@@ -153,6 +153,7 @@ Repbook is a calm, simple workout logger. It's a practice project for the Turing
 | `lib/store.tsx` | Client context: loads the user's data once, exposes data + actions; actions validate, update the screen straight away, save through `lib/db.ts`, and roll back with an error message if the save fails |
 | `lib/validation.ts` | Template rules, name rules, 20 limit, finish rules |
 | `lib/drafts.tsx` | Unsaved edit drafts, held in the signed-in layout (survive browser back/forward, which can't be guarded, and dropped hidden pages); editor draft ↔ type conversions |
+| `lib/workout-backup.ts` | Per-user `localStorage` copy of active-workout edits not yet saved; restored on load if the database row hasn't moved |
 | `lib/summary.ts` | Duration, set count, volume, week/month counts, "last time", weekly chart data |
 | `components/` | App shell, ExerciseEditor (shared by active workout, template edit, past-workout edit), pickers, SetRow, RestTimer, WeeklyChart, dialogs, empty state; `components/ui/` = shadcn |
 | `supabase/migrations/` | Every schema change |

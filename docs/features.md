@@ -203,7 +203,7 @@ Open issues from the 2026-12-16 audit and earlier, in the order to fix them. Sta
 - [x] #6 Vitest unit tests (includes the "Lat Pull Down" duplicate-name fix)
 
 **2. Data loss or misleading the user (priority: high)**
-- [ ] #12 Unsaved sets lost after a session timeout; Sign out ends every device
+- [x] #12 Unsaved sets lost after a session timeout; Sign out ends every device
 - [ ] #13 A later successful save hides an earlier failed one (before #8)
 - [ ] #1 Template edits lost from two tabs (includes refreshing exercises and variations on tab return)
 - [ ] #2 Being offline looks like being signed out

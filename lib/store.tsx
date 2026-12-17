@@ -29,6 +29,12 @@ import {
 import * as db from "@/lib/db";
 import { canTick, parseNumber, type DraftExercise } from "@/lib/drafts";
 import { BUILT_IN_EXERCISES, isBuiltInId } from "@/lib/exercise-library";
+import {
+  clearWorkoutBackup,
+  readWorkoutBackup,
+  workoutToRestore,
+  writeWorkoutBackup,
+} from "@/lib/workout-backup";
 import type {
   ActiveWorkout,
   Exercise,
@@ -223,7 +229,14 @@ const SAVE_NOW_WAIT_MS = 5_000;
 const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
 const fail = (error: string): Result<never> => ({ ok: false, error });
 
-export function StoreProvider({ children }: { children: React.ReactNode }) {
+export function StoreProvider({
+  userId,
+  children,
+}: {
+  /** The signed-in user: unsaved workout edits are backed up per user. */
+  userId: string;
+  children: React.ReactNode;
+}) {
   const [data, setData] = useState<Data>(EMPTY);
   const [load, setLoad] = useState<LoadState>({ status: "loading" });
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -273,6 +286,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setSaveProblem,
     history,
     reloadHistory,
+    userId,
   );
 
   // Load everything the user owns, once (and again on Retry).
@@ -1162,6 +1176,8 @@ function useWorkoutSync(
   history: React.RefObject<Workout[]>,
   /** Reads saved workouts again (keeps `history` up to date). */
   reloadHistory: (stale: () => boolean) => Promise<void>,
+  /** Whose browser backup of unsaved edits to keep. */
+  userId: string,
 ) {
   const latest = useRef<ActiveWorkout | null>(null);
   /** What the database holds, as `workoutKey`. */
@@ -1199,6 +1215,23 @@ function useWorkoutSync(
       );
     };
 
+    /**
+     * Keeps a copy of edits not yet saved in this browser, or removes it once
+     * there are none (saved, finished or discarded). Restored on the next
+     * load, e.g. after signing in again when the session ran out.
+     */
+    const syncBackup = () => {
+      if (!live.current) return;
+      if (latest.current && unsaved()) {
+        writeWorkoutBackup(userId, {
+          version: version.current,
+          workout: latest.current,
+        });
+      } else {
+        clearWorkoutBackup(userId);
+      }
+    };
+
     const clearFailing = () => {
       const shown = failing.current;
       failing.current = null;
@@ -1220,11 +1253,13 @@ function useWorkoutSync(
       if (normal && inHistory(normal)) {
         latest.current = null;
         setWorkout(null);
+        syncBackup();
         flush();
         return null;
       }
       latest.current = normal;
       setWorkout(normal);
+      syncBackup();
       return normal;
     };
 
@@ -1320,16 +1355,26 @@ function useWorkoutSync(
           maybeSaved.current = null;
           // Saved again: take down this run's message, if still showing.
           clearFailing();
+          syncBackup();
         } catch (error) {
           if (!live.current) return;
           // A first save may have gone through even though no answer came.
           if (target && version.current === null) {
             maybeSaved.current = target.startedAt;
           }
+          syncBackup();
           const problem = await describeWorkoutFailure(error);
+          // One message per run of failures; a timed-out session is shown
+          // again after a dismissal, as edits made since won't save either.
           if (!failing.current) {
             setSaveProblem(problem);
             failing.current = problem;
+          } else if (problem.kind === "session") {
+            // Becomes the run's message (it may have started as another
+            // kind), replacing that one or an empty banner, nothing else.
+            const shown = failing.current;
+            failing.current = problem;
+            setSaveProblem((p) => (p === null || p === shown ? problem : p));
           }
           // Try again later, unless a newer change already queued a save.
           if (problem.kind !== "session" && !timer.current) {
@@ -1359,7 +1404,14 @@ function useWorkoutSync(
       /** The workout as loaded from the database (history loaded first). */
       loaded(stored: db.StoredActiveWorkout | null) {
         live.current = true;
+        // Read before adopting, which clears it: edits that never reached
+        // the database (session ran out, then a sign-in or reload).
+        const backup = readWorkoutBackup(userId, db.parseActiveWorkout);
         adopt(stored);
+        const restore = workoutToRestore(backup, stored);
+        if (restore && !inHistory(restore)) {
+          api.change(normalizeWorkout(restore), 0);
+        }
       },
       /**
        * The newest workout, including changes made since the last render (two
@@ -1370,6 +1422,7 @@ function useWorkoutSync(
       change(workout: ActiveWorkout | null, delay: number) {
         latest.current = workout;
         setWorkout(workout);
+        syncBackup();
         if (timer.current) clearTimeout(timer.current);
         timer.current = null;
         if (delay === 0) flush();
@@ -1386,6 +1439,7 @@ function useWorkoutSync(
         const previous = latest.current;
         latest.current = null;
         setWorkout(null);
+        syncBackup();
         if (timer.current) clearTimeout(timer.current);
         timer.current = null;
         ending.current += 1;
@@ -1397,6 +1451,7 @@ function useWorkoutSync(
             if (!live.current) return;
             latest.current = previous;
             setWorkout(previous);
+            syncBackup();
             onFailed(error);
           } finally {
             ending.current -= 1;
@@ -1428,7 +1483,7 @@ function useWorkoutSync(
         adopt(fresh);
       },
     };
-  }, [setWorkout, setSaveProblem, history, reloadHistory]);
+  }, [setWorkout, setSaveProblem, history, reloadHistory, userId]);
 
   useEffect(() => {
     const onVisibility = () => {
