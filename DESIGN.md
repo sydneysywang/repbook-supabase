@@ -54,7 +54,7 @@ Glow colours (both modes; ~half opacity in dark): orange `#F07A3A`, coral red `#
 ### Screens added in Sprint 2
 
 - **Login / sign-up / forgot password** (`/auth/*`): the starter's forms restyled in Warm glow: wordmark, page glow, one column, surface-coloured inputs, a primary button. Sign-up asks for email, password (at least 8 characters) and repeat password; errors appear under the form in plain words ("Passwords don't match", "That email is already registered"). After sign-up: a "Check your email" screen explaining the confirmation link.
-- **Sign out:** on About and in the laptop top bar.
+- **Sign out:** on About and in the laptop top bar. Signs out this device only; other devices stay signed in.
 - **Rest timer bar:** started from the active workout, shown on every signed-in page so it keeps counting while the user looks elsewhere; pinned above the dock (phone) or at the bottom of the column (laptop), and above the "Workout in progress" bar when that shows: big `tabular-nums` countdown "1:24", a thin glow-gradient progress line that shrinks, **+15s** and **Skip** buttons. At zero: the line pulses once and the text says "Rest done"; a minute later the bar hides. Default rest control at the top of the workout ("Rest 1:30"); a per-exercise override in each exercise's ⋯ menu, shown as a small "Rest 2:00" label when set.
 - **Reorder:** ↑/↓ icon buttons in each exercise header (first can't go up, last can't go down), labelled "Move <exercise> up/down" for screen readers.
 - **Weekly chart** (top of History): 12 bars, one per week (Monday start), oldest on the left, this week highlighted with the glow gradient, others in muted ink; the count above each bar, short week labels below ("3 Nov"). Inline SVG, scales to the column width. A text summary for screen readers ("Workouts per week, last 12 weeks: …"). With no workouts it's replaced by the empty state.
@@ -73,7 +73,7 @@ Supabase Postgres ◄── RLS: each row is visible only to its owner (user_id 
 ```
 
 - **Auth:** cookie sessions via `@supabase/ssr` (starter setup). The server checks the user with `getClaims()`, which verifies the JWT signature. The proxy only redirects early; it isn't the security boundary. RLS is the final guard: even a bug in the app can't read another user's rows.
-- **Data loading:** the store loads everything the user owns after sign-in (a few hundred rows at most for this persona), so screens switch instantly. Writes go straight to Supabase from the browser with the user's session; RLS checks them.
+- **Data loading:** the store loads everything the user owns after sign-in (a few hundred rows at most for this persona), so screens switch instantly. Writes go straight to Supabase from the browser with the user's session; RLS checks them. Active-workout edits not yet saved are also kept in `localStorage` (per user, `lib/workout-backup.ts`) and restored on the next load if the database row hasn't changed meanwhile, so signing in again after a session timeout doesn't lose them.
 - **Built-in exercises** stay in code: they're the same for everyone and never change at runtime.
 
 ## Database schema

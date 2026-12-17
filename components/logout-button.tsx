@@ -40,7 +40,8 @@ export function LogoutButton({
     // while signed in, or they're lost.
     await saveWorkoutNow();
     const supabase = createClient();
-    const { error } = await supabase.auth.signOut();
+    // This device only: other devices (maybe mid-workout) stay signed in.
+    const { error } = await supabase.auth.signOut({ scope: "local" });
     if (error) {
       // Still signed in: going to /auth/login would only bounce back to Home.
       setError(friendlyAuthError(error));

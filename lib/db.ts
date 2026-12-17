@@ -479,7 +479,7 @@ function activeWorkoutJson(workout: ActiveWorkout) {
 }
 
 /** Reads `active_workouts.data` defensively: bad entries are skipped. */
-function parseActiveWorkout(value: unknown): ActiveWorkout | null {
+export function parseActiveWorkout(value: unknown): ActiveWorkout | null {
   if (!value || typeof value !== "object") return null;
   const { startedAt, templateId, defaultRestSeconds, exercises, rest } =
     value as Record<string, unknown>;

@@ -26,7 +26,7 @@ async function SignedIn({ children }: { children: React.ReactNode }) {
   // Keyed by user: signing in as someone else starts a fresh store (and
   // fresh drafts of unsaved edits).
   return (
-    <StoreProvider key={user.id}>
+    <StoreProvider key={user.id} userId={user.id}>
       <DraftsProvider>
         <AppShell>{children}</AppShell>
         <SaveProblemBanner />
