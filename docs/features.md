@@ -30,7 +30,7 @@ An ungrouped issue gets its own `fix/<number>-<short-name>` branch and PR. Issue
 
 1. **Build:** in a fresh session, Claude reads the issue and gets its branch: for an ungrouped issue or the first issue of a group, it creates the branch from an up-to-date `main`; later issues of a group reuse the group's branch (`git switch <branch> && git pull`). It builds the fix, ticks the issue in [Issue fix order](#issue-fix-order) and commits it.
 2. **Automated checks:** `npm run lint`, `npm run build` and `npm test`.
-3. **Review:** Claude runs the `ai-code-reviewer` agent on the whole branch. (Docs-only branches skip this.)
+3. **Review:** Claude runs the `ai-code-reviewer` agent on the whole branch; for an issue in a PR group, only on this issue's commits (`git diff <last commit before this issue>..HEAD`), since the earlier issues were already reviewed. (Docs-only branches skip this.)
 4. **Fix the findings:** Claude confirms each finding is real, fixes the Critical and Warning ones, and lists the Suggestions for you to decide. It repeats step 2, commits, and pushes the branch as a backup.
 5. **Check it works:** Claude goes through the issue's "Done when" list and fixes anything that fails on the same branch. After any fix, it repeats step 2, commits and pushes, then checks again. Once everything passes and the working tree is clean, it stops and lists what to check in the browser.
    - **Ungrouped issue, or the last issue of a group:** it also asks you to confirm before it opens a PR. For the last issue of a group, it first re-checks the "Done when" list of **every** issue in the group (a later fix can break an earlier one).
@@ -201,15 +201,16 @@ Branch: `docs/readme`
 
 ## Issue fix order
 
-Open issues from the 2026-12-16 audit and earlier, in the order to fix them. Start each one in a fresh session with **"Fix issue #<number>."** Take the first unticked one; the fix's branch ticks it, so it's ticked on `main` once its PR is merged. A **PR group** line under a heading means the listed issues share one branch and one PR (see [How to fix a GitHub issue](#how-to-fix-a-github-issue)); every other issue gets its own. Data loss comes first, then medium bugs, then groundwork, then polish.
+Open issues from the 2026-12-16 audit and earlier, in the order to fix them. Start each one in a fresh session with **"Fix issue #<number>."** Take the first unticked one; the fix's branch ticks it, so it's ticked on `main` once its PR is merged. A **PR group** line under a heading means the listed issues share one branch and one PR (see [How to fix a GitHub issue](#how-to-fix-a-github-issue)); every other issue gets its own. While a group is in progress, its ticks are only on the group's branch: read this list there to find the next issue. Data loss comes first, then medium bugs, then groundwork, then polish.
 
 **1. Safety net**
 - [x] #6 Vitest unit tests (includes the "Lat Pull Down" duplicate-name fix)
 
 **2. Data loss or misleading the user (priority: high)**
 
-PR group A · branch `fix/data-safety` · closes #13, #1, #2
 - [x] #12 Unsaved sets lost after a session timeout; Sign out ends every device
+
+PR group A · branch `fix/data-safety` · closes #13, #1, #2
 - [ ] #13 A later successful save hides an earlier failed one (before #8)
 - [ ] #1 Template edits lost from two tabs (includes refreshing exercises and variations on tab return)
 - [ ] #2 Being offline looks like being signed out
