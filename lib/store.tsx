@@ -411,7 +411,12 @@ export function StoreProvider({
           // Oldest first, so the newest edits are the ones brought back.
           for (const f of failed) f.options?.onSaveFailed?.();
         }
-        const cause = insert ?? failed[failed.length - 1];
+        // A timed-out session wins (signing in again fixes the rest), then
+        // what the screen shows: gone, never saved, or the newest failure.
+        const session = failed.find(
+          (f) => f.error instanceof db.DbError && f.error.kind === "session",
+        );
+        const cause = session ?? gone ?? insert ?? failed[failed.length - 1];
         setSaveProblem(
           await describeFailure(cause.error, "save").catch(() => ({
             kind: "failed" as const,

@@ -10,8 +10,9 @@ export type Covers = "insert" | "all" | readonly string[];
  * Whether a save that succeeded makes an earlier failed save of the same item
  * moot, so the screen and the database agree without rolling it back.
  *
- * - A failed insert: any later success means the row exists (updates of a
- *   missing row fail), so the insert reached the database after all.
+ * - A failed insert: a later successful update means the row exists
+ *   (updates of a missing row fail), so the insert reached the database
+ *   after all; a later successful delete leaves no row either way.
  * - A whole-item save redoes everything.
  * - A partial save redoes only a failure whose fields it all sets again.
  */
