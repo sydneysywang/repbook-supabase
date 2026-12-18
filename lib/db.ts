@@ -258,7 +258,7 @@ export async function insertTemplate(template: Template): Promise<void> {
 }
 
 /** One template, or null when it doesn't exist (e.g. deleted elsewhere). */
-export async function getTemplate(id: string): Promise<Template | null> {
+async function getTemplate(id: string): Promise<Template | null> {
   const row = check(
     await createClient()
       .from("templates")

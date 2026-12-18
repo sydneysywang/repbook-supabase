@@ -18,7 +18,7 @@ import {
   useState,
 } from "react";
 
-import type { SetEntry, WorkoutExercise } from "@/lib/types";
+import type { SetEntry, Template, WorkoutExercise } from "@/lib/types";
 import {
   DEFAULT_REST_SECONDS,
   setProblem,
@@ -117,6 +117,11 @@ export type TemplateDraft = {
   name: string;
   defaultRestSeconds: number;
   exercises: DraftExercise[];
+  /**
+   * Editing a template: the saved version the edits started from. Its save
+   * only goes through while the template is still at that version.
+   */
+  from?: Template;
 };
 
 export const EMPTY_TEMPLATE_DRAFT: TemplateDraft = {

@@ -28,7 +28,7 @@ async function SignedIn({ children }: { children: React.ReactNode }) {
   // items with unsaved edits when it reads the latest data again.
   return (
     <DraftsProvider key={user.id}>
-      <StoreProvider key={user.id} userId={user.id}>
+      <StoreProvider userId={user.id}>
         <AppShell>{children}</AppShell>
         <SaveProblemBanner />
       </StoreProvider>

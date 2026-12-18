@@ -221,10 +221,15 @@ export type SaveOptions = {
 export type TemplateSaveOptions = SaveOptions & {
   /**
    * The template changed elsewhere, so the save didn't go through: `merged`
-   * is the user's edits on top of its latest version (to put back in the
+   * is the user's edits on top of its `latest` version (to put back in the
    * form). Not called when the edits add nothing to the latest version.
    */
-  onConflict?: (merged: Template) => void;
+  onConflict?: (merged: Template, latest: Template) => void;
+  /**
+   * The saved version the edits started from (e.g. when a form's draft was
+   * started); defaults to the one on screen.
+   */
+  from?: Template;
 };
 
 type ItemSaveOptions = SaveOptions & {
@@ -234,11 +239,15 @@ type ItemSaveOptions = SaveOptions & {
    * Instead of the rollback when the item changed elsewhere (a
    * db.ConflictError). `base` is what this edit started from; `resolve` gets
    * the latest version and the oldest failed edit's `base`, gives the edits
-   * back, and returns the change that shows the latest version.
+   * back, and returns the change that shows the latest version and whether
+   * edits went back to a form (which decides the message).
    */
   ifConflict?: {
     base: unknown;
-    resolve: (latest: unknown, base: unknown) => (data: Data) => Data;
+    resolve: (
+      latest: unknown,
+      base: unknown,
+    ) => { update: (data: Data) => Data; keptEdits: boolean };
   };
 };
 
@@ -273,12 +282,7 @@ const EMPTY: Data = {
 const TEMPLATE_MERGE_FIELDS = ["name", "defaultRestSeconds", "exercises"] as const;
 
 /** The template fields a template edit saves (never `lastUsedAt`). */
-const TEMPLATE_EDIT_FIELDS = [
-  "name",
-  "defaultRestSeconds",
-  "exercises",
-  "updatedAt",
-] as const;
+const TEMPLATE_EDIT_FIELDS = [...TEMPLATE_MERGE_FIELDS, "updatedAt"] as const;
 
 /** Edits to the active workout are saved this long after the last change. */
 const WORKOUT_SAVE_DELAY_MS = 600;
@@ -507,6 +511,7 @@ export function StoreProvider({
                 f.error.kind === "missing" &&
                 f.options?.ifMissing,
             );
+        let keptEdits = false;
         const conflict = failed.findLast(
           (f) => f.error instanceof db.ConflictError && f.options?.ifConflict,
         );
@@ -523,12 +528,12 @@ export function StoreProvider({
           for (const f of others) f.options?.onSaveFailed?.();
           const newest = edits[edits.length - 1].options!.ifConflict!;
           const oldest = edits[0].options!.ifConflict!;
-          setData(
-            newest.resolve(
-              (conflict.error as db.ConflictError<unknown>).latest,
-              oldest.base,
-            ),
+          const resolved = newest.resolve(
+            (conflict.error as db.ConflictError<unknown>).latest,
+            oldest.base,
           );
+          keptEdits = resolved.keptEdits;
+          setData(resolved.update);
         } else {
           setData((d) => failed.reduceRight((acc, f) => f.rollback(acc), d));
           // Oldest first, so the newest edits are the ones brought back.
@@ -542,10 +547,16 @@ export function StoreProvider({
         const cause =
           session ?? gone ?? insert ?? conflict ?? failed[failed.length - 1];
         setSaveProblem(
-          await describeFailure(cause.error, "save").catch(() => ({
-            kind: "failed" as const,
-            message: "Couldn't save your change. Please try again.",
-          })),
+          cause === conflict && !keptEdits
+            ? {
+                kind: "failed",
+                message:
+                  "This template was changed in another tab, so your change wasn't saved. Its latest version is shown: try again if it's still needed.",
+              }
+            : await describeFailure(cause.error, "save").catch(() => ({
+                kind: "failed" as const,
+                message: "Couldn't save your change. Please try again.",
+              })),
         );
       });
     },
@@ -669,6 +680,9 @@ export function StoreProvider({
         defaultRestSeconds === current.defaultRestSeconds &&
         JSON.stringify(exercises) === JSON.stringify(current.exercises);
       if (unchanged) return ok(undefined);
+      // The saved version the edits started from: a form's draft may predate
+      // a change made on this screen since (e.g. updated from a workout).
+      const from = options?.from ?? current;
       const updated: Template = {
         ...current,
         name,
@@ -686,9 +700,14 @@ export function StoreProvider({
           await db.updateTemplate(
             id,
             { name, defaultRestSeconds, exercises, updatedAt: updated.updatedAt },
-            // The version the database last confirmed (read when the save
-            // runs: an earlier queued save may have moved it).
-            templateVersions.current.get(id) ?? current.updatedAt,
+            // The version the edits started from. For the one on screen, the
+            // version the database last confirmed (read when the save runs:
+            // an earlier queued save may have moved it). A save that worked
+            // but whose answer was lost leaves that one behind, so the next
+            // edit is reported as a conflict: its edits are still kept.
+            from.updatedAt === current.updatedAt
+              ? (templateVersions.current.get(id) ?? current.updatedAt)
+              : from.updatedAt,
           );
           templateVersions.current.set(id, updated.updatedAt);
         },
@@ -717,10 +736,21 @@ export function StoreProvider({
           // Changed in another tab or on another device: show its latest
           // version and give the edits back, merged onto it.
           ifConflict: {
-            base: current,
+            base: from,
             resolve: (latest, base) => {
               const theirs = latest as Template;
               templateVersions.current.set(id, theirs.updatedAt);
+              const update = setTemplates((ts) =>
+                ts.some((t) => t.id === id)
+                  ? ts.map((t) => (t.id === id ? theirs : t))
+                  : [...ts, theirs],
+              );
+              // No form to give the edits back to (e.g. updated from a
+              // finished workout): offer the choice again.
+              if (!options?.onConflict) {
+                options?.onSaveFailed?.();
+                return { update, keptEdits: false };
+              }
               const merged = mergeEdits(
                 base as Template,
                 updated,
@@ -730,13 +760,8 @@ export function StoreProvider({
               const addsNothing = TEMPLATE_MERGE_FIELDS.every(
                 (f) => JSON.stringify(merged[f]) === JSON.stringify(theirs[f]),
               );
-              if (!options?.onConflict) options?.onSaveFailed?.();
-              else if (!addsNothing) options.onConflict(merged);
-              return setTemplates((ts) =>
-                ts.some((t) => t.id === id)
-                  ? ts.map((t) => (t.id === id ? theirs : t))
-                  : [...ts, theirs],
-              );
+              if (!addsNothing) options.onConflict(merged, theirs);
+              return { update, keptEdits: !addsNothing };
             },
           },
         },

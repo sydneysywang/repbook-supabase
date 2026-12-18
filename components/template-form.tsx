@@ -44,6 +44,7 @@ function templateToDraft(template: Template): TemplateDraft {
     name: template.name,
     defaultRestSeconds: template.defaultRestSeconds,
     exercises: toDraftExercises(template.exercises),
+    from: template,
   };
 }
 
@@ -102,7 +103,9 @@ function TemplateFormBody({ templateId }: { templateId?: string }) {
       onSaveFailed: () => restoreDraft(edits),
       // Changed in another tab meanwhile: the edits come back on top of its
       // latest version, to check and save again.
-      onConflict: (merged: Template) => restoreDraft(templateToDraft(merged)),
+      onConflict: (merged: Template, latest: Template) =>
+        restoreDraft({ ...templateToDraft(merged), from: latest }),
+      from: current.from,
     };
     const result = templateId
       ? store.updateTemplate(templateId, input, options)
