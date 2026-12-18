@@ -23,15 +23,16 @@ export default function AppLayout({
 
 async function SignedIn({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  // Keyed by user: signing in as someone else starts a fresh store (and
-  // fresh drafts of unsaved edits).
+  // Keyed by user: signing in as someone else starts fresh drafts of
+  // unsaved edits and a fresh store. Drafts wrap the store, which skips
+  // items with unsaved edits when it reads the latest data again.
   return (
-    <StoreProvider key={user.id} userId={user.id}>
-      <DraftsProvider>
+    <DraftsProvider key={user.id}>
+      <StoreProvider key={user.id} userId={user.id}>
         <AppShell>{children}</AppShell>
         <SaveProblemBanner />
-      </DraftsProvider>
-    </StoreProvider>
+      </StoreProvider>
+    </DraftsProvider>
   );
 }
 

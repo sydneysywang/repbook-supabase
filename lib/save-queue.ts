@@ -22,3 +22,25 @@ export function redoes(saved: Covers, failed: Covers): boolean {
   if (failed === "all") return false;
   return failed.every((field) => saved.includes(field));
 }
+
+/**
+ * After a save found the item changed elsewhere: the user's edits put on top
+ * of the latest saved version. Each field the user changed (`mine` differs
+ * from `base`, what the edit started from) keeps the user's value; every
+ * other field takes the latest saved value (`theirs`), so one tab's rename
+ * doesn't bring back the old sets another tab replaced.
+ */
+export function mergeEdits<T extends object>(
+  base: T,
+  mine: T,
+  theirs: T,
+  fields: readonly (keyof T)[],
+): T {
+  const merged = { ...theirs };
+  for (const field of fields) {
+    if (JSON.stringify(mine[field]) !== JSON.stringify(base[field])) {
+      merged[field] = mine[field];
+    }
+  }
+  return merged;
+}

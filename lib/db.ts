@@ -31,6 +31,8 @@ export type DbErrorKind =
   | "rule"
   /** The row to change doesn't exist (e.g. deleted on another device). */
   | "missing"
+  /** The row changed elsewhere since this screen read it (a ConflictError). */
+  | "conflict"
   | "other";
 
 export class DbError extends Error {
@@ -40,6 +42,18 @@ export class DbError extends Error {
   ) {
     super(message);
     this.name = "DbError";
+  }
+}
+
+/**
+ * A versioned save found the row changed elsewhere (another tab or device)
+ * since this screen read it, so nothing was written. `latest` is the row as
+ * the database has it now.
+ */
+export class ConflictError<T> extends DbError {
+  constructor(readonly latest: T) {
+    super("conflict", "Changed elsewhere since it was read.");
+    this.name = "ConflictError";
   }
 }
 
@@ -243,6 +257,25 @@ export async function insertTemplate(template: Template): Promise<void> {
   );
 }
 
+/** One template, or null when it doesn't exist (e.g. deleted elsewhere). */
+export async function getTemplate(id: string): Promise<Template | null> {
+  const row = check(
+    await createClient()
+      .from("templates")
+      .select(TEMPLATE_COLUMNS)
+      .eq("id", id)
+      .maybeSingle(),
+  );
+  return row ? toTemplate(row) : null;
+}
+
+/**
+ * Saves changes to a template. With `expectedVersion` (the `updatedAt` this
+ * screen last saw saved), it only writes while the row still has it: if the
+ * template changed elsewhere meanwhile, it throws a ConflictError with the
+ * latest version instead of overwriting it. Marking a template used
+ * (`lastUsedAt` only) needs no version.
+ */
 export async function updateTemplate(
   id: string,
   changes: Partial<
@@ -251,6 +284,7 @@ export async function updateTemplate(
       "name" | "defaultRestSeconds" | "exercises" | "updatedAt" | "lastUsedAt"
     >
   >,
+  expectedVersion?: string,
 ): Promise<void> {
   const row: Record<string, unknown> = {};
   if (changes.name !== undefined) row.name = changes.name;
@@ -262,7 +296,23 @@ export async function updateTemplate(
   }
   if (changes.updatedAt !== undefined) row.updated_at = changes.updatedAt;
   if (changes.lastUsedAt !== undefined) row.last_used_at = changes.lastUsedAt;
-  await updateOne("templates", id, row);
+  if (expectedVersion === undefined) {
+    await updateOne("templates", id, row);
+    return;
+  }
+  const data = check(
+    await createClient()
+      .from("templates")
+      .update(row)
+      .eq("id", id)
+      .eq("updated_at", expectedVersion)
+      .select("id"),
+  );
+  if (data?.length) return;
+  // Nothing written: changed elsewhere (the row is still there) or deleted.
+  const latest = await getTemplate(id);
+  if (latest) throw new ConflictError(latest);
+  throw new DbError("missing", `No templates row with id ${id}`);
 }
 
 export async function deleteTemplate(id: string): Promise<void> {

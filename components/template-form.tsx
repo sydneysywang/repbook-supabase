@@ -98,7 +98,12 @@ function TemplateFormBody({ templateId }: { templateId?: string }) {
     const input = templateInputFromDraft(current);
     // If the save fails after we've left, the edits come back as a draft.
     const edits = current;
-    const options = { onSaveFailed: () => restoreDraft(edits) };
+    const options = {
+      onSaveFailed: () => restoreDraft(edits),
+      // Changed in another tab meanwhile: the edits come back on top of its
+      // latest version, to check and save again.
+      onConflict: (merged: Template) => restoreDraft(templateToDraft(merged)),
+    };
     const result = templateId
       ? store.updateTemplate(templateId, input, options)
       : store.createTemplate(input, options);

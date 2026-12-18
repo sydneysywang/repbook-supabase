@@ -5,10 +5,18 @@
 // in-app links ask "Discard your changes?" first (components/leave-guard.tsx),
 // but browser back/forward can't be asked about, and Next.js may drop a
 // hidden page (more than 3 pages). A reload gets the browser's own prompt
-// and still loses it. Lives inside the user-keyed StoreProvider, so another
-// account never sees these drafts.
+// and still loses it. Keyed by user in the signed-in layout, so another
+// account never sees these drafts. Wraps the store, which leaves items with
+// a draft alone when it reads the latest data again.
 
-import { createContext, useCallback, useContext, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import type { SetEntry, WorkoutExercise } from "@/lib/types";
 import {
@@ -20,6 +28,7 @@ import {
 type Drafts = {
   drafts: Record<string, unknown>;
   setDraft: (key: string, value: unknown, onlyIfNone?: boolean) => void;
+  hasDraft: (key: string) => boolean;
 };
 
 const DraftsContext = createContext<Drafts | null>(null);
@@ -41,8 +50,14 @@ export function DraftsProvider({ children }: { children: React.ReactNode }) {
     },
     [],
   );
+  // For code outside renders (e.g. a refresh when the tab is shown again).
+  const latest = useRef(drafts);
+  useEffect(() => {
+    latest.current = drafts;
+  }, [drafts]);
+  const hasDraft = useCallback((key: string) => key in latest.current, []);
   return (
-    <DraftsContext.Provider value={{ drafts, setDraft }}>
+    <DraftsContext.Provider value={{ drafts, setDraft, hasDraft }}>
       {children}
     </DraftsContext.Provider>
   );
@@ -70,6 +85,15 @@ export function useDraft<T>(
     [key, setDraft],
   );
   return [value, set, restore];
+}
+
+/** Whether `key` has unsaved edits right now (stable; safe in callbacks). */
+export function useHasDraft(): (key: string) => boolean {
+  const context = useContext(DraftsContext);
+  if (!context) {
+    throw new Error("useHasDraft must be used inside <DraftsProvider>");
+  }
+  return context.hasDraft;
 }
 
 // ─── Editor drafts ───────────────────────────────────────────
