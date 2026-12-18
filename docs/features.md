@@ -211,7 +211,7 @@ Open issues from the 2026-12-16 audit and earlier, in the order to fix them. Sta
 - [x] #12 Unsaved sets lost after a session timeout; Sign out ends every device
 
 PR group A · branch `fix/data-safety` · closes #13, #1, #2
-- [ ] #13 A later successful save hides an earlier failed one (before #8)
+- [x] #13 A later successful save hides an earlier failed one (before #8)
 - [ ] #1 Template edits lost from two tabs (includes refreshing exercises and variations on tab return)
 - [ ] #2 Being offline looks like being signed out
 

@@ -27,6 +27,7 @@ import {
 } from "react";
 
 import * as db from "@/lib/db";
+import { redoes, type Covers } from "@/lib/save-queue";
 import { canTick, parseNumber, type DraftExercise } from "@/lib/drafts";
 import { BUILT_IN_EXERCISES, isBuiltInId } from "@/lib/exercise-library";
 import {
@@ -201,13 +202,27 @@ export type SaveOptions = {
   onSaved?: () => void;
 };
 
+type ItemSaveOptions = SaveOptions & {
+  /** Instead of the rollback when the item is gone from the database. */
+  ifMissing?: (data: Data) => Data;
+};
+
+/** A save that failed and that no later save has redone yet. */
+type FailedSave = {
+  covers: Covers;
+  error: unknown;
+  /** Puts this save's fields back as they were before it. */
+  rollback: (data: Data) => Data;
+  options?: ItemSaveOptions;
+};
+
 /** The saves still running for one item, oldest first. */
 type ItemQueue = {
   /** Resolves when the last queued save has finished. */
   tail: Promise<void>;
   waiting: number;
-  /** Set by a failed save: back to the item's last saved state. */
-  restore: ((data: Data) => Data) | null;
+  /** Failed saves no later success has redone, oldest first. */
+  failed: FailedSave[];
 };
 
 const StoreContext = createContext<Store | null>(null);
@@ -218,6 +233,14 @@ const EMPTY: Data = {
   templates: [],
   workouts: [],
 };
+
+/** The template fields a template edit saves (never `lastUsedAt`). */
+const TEMPLATE_EDIT_FIELDS = [
+  "name",
+  "defaultRestSeconds",
+  "exercises",
+  "updatedAt",
+] as const;
 
 /** Edits to the active workout are saved this long after the last change. */
 const WORKOUT_SAVE_DELAY_MS = 600;
@@ -325,59 +348,72 @@ export function StoreProvider({
   }, []);
 
   /**
-   * Queues a save for one item (`key`, e.g. "template:<id>"). `rollback` puts
-   * the item back as it was before this change. When the last queued save for
-   * the item has finished and any save since the last success failed, the
-   * item goes back to its state after that success, and the error is shown.
+   * Queues a save for one item (`key`, e.g. "template:<id>"). `covers` says
+   * what the save writes; `rollback` puts those fields back as they were
+   * before this change. A later success clears an earlier failure only if it
+   * redoes it (see `redoes`): a partial save, like marking a template used,
+   * never hides a failed edit. When the item's last queued save has finished,
+   * every failure left is rolled back (newest first), each failed save's
+   * `onSaveFailed` runs and the error is shown.
    */
   const save = useCallback(
     (
       key: string,
+      covers: Covers,
       write: () => Promise<void>,
       rollback: (data: Data) => Data,
-      options?: SaveOptions & {
-        /** Instead of the rollback when the item is gone from the database. */
-        ifMissing?: (data: Data) => Data;
-      },
+      options?: ItemSaveOptions,
     ) => {
       const queue: ItemQueue = queues.current.get(key) ?? {
         tail: Promise.resolve(),
         waiting: 0,
-        restore: null,
+        failed: [],
       };
       queues.current.set(key, queue);
       queue.waiting += 1;
       queue.tail = queue.tail.then(async () => {
-        let error: unknown = null;
         try {
           await write();
-          // Saved: the item's last saved state is now this change.
-          queue.restore = null;
+          // Saved: failures this save wrote over no longer matter.
+          queue.failed = queue.failed.filter((f) => !redoes(covers, f.covers));
         } catch (caught) {
-          error = caught ?? new Error("Save failed");
-          // The first failure since the last success knows that state.
-          queue.restore ??= rollback;
+          queue.failed.push({
+            covers,
+            error: caught ?? new Error("Save failed"),
+            rollback,
+            options,
+          });
         }
         queue.waiting -= 1;
         if (queue.waiting > 0) return; // A later save decides.
         queues.current.delete(key);
-        if (error === null) {
+        const failed = queue.failed;
+        if (failed.length === 0) {
           options?.onSaved?.();
           return;
         }
-        const restore = queue.restore;
-        if (!restore) return;
-        const missing =
-          error instanceof db.DbError && error.kind === "missing";
-        if (missing && options?.ifMissing) {
+        // A failed insert makes later saves fail as "missing": the item was
+        // never saved, not deleted on another device.
+        const insert = failed.find((f) => f.covers === "insert");
+        const gone = insert
+          ? undefined
+          : failed.find(
+              (f) =>
+                f.error instanceof db.DbError &&
+                f.error.kind === "missing" &&
+                f.options?.ifMissing,
+            );
+        if (gone?.options?.ifMissing) {
           // Deleted elsewhere: nothing to save the edits into.
-          setData(options.ifMissing);
+          setData(gone.options.ifMissing);
         } else {
-          setData(restore);
-          options?.onSaveFailed?.();
+          setData((d) => failed.reduceRight((acc, f) => f.rollback(acc), d));
+          // Oldest first, so the newest edits are the ones brought back.
+          for (const f of failed) f.options?.onSaveFailed?.();
         }
+        const cause = insert ?? failed[failed.length - 1];
         setSaveProblem(
-          await describeFailure(error, "save").catch(() => ({
+          await describeFailure(cause.error, "save").catch(() => ({
             kind: "failed" as const,
             message: "Couldn't save your change. Please try again.",
           })),
@@ -455,6 +491,7 @@ export function StoreProvider({
       setData(setTemplates((ts) => [...ts, template]));
       save(
         `template:${template.id}`,
+        "insert",
         () => db.insertTemplate(template),
         setTemplates((ts) => ts.filter((t) => t.id !== template.id)),
         options,
@@ -512,6 +549,7 @@ export function StoreProvider({
       );
       save(
         `template:${id}`,
+        TEMPLATE_EDIT_FIELDS,
         () =>
           db.updateTemplate(id, {
             name,
@@ -519,11 +557,22 @@ export function StoreProvider({
             exercises,
             updatedAt: updated.updatedAt,
           }),
-        // Back to the saved version, even if a later delete (that also
-        // failed) took it off the screen.
+        // Back to the saved version of the edited fields (not lastUsedAt,
+        // which another save may have changed), even if a later delete
+        // (that also failed) took it off the screen.
         setTemplates((ts) =>
           ts.some((t) => t.id === id)
-            ? ts.map((t) => (t.id === id ? current : t))
+            ? ts.map((t) =>
+                t.id === id
+                  ? {
+                      ...t,
+                      name: current.name,
+                      defaultRestSeconds: current.defaultRestSeconds,
+                      exercises: current.exercises,
+                      updatedAt: current.updatedAt,
+                    }
+                  : t,
+              )
             : [...ts, current],
         ),
         {
@@ -563,6 +612,7 @@ export function StoreProvider({
         }));
         save(
           `exercise:${exercise.id}`,
+          "insert",
           () => db.insertCustomExercise(exercise),
           (d) => ({
             ...d,
@@ -587,6 +637,7 @@ export function StoreProvider({
         setData(patchExercise(id, { name: cleaned }));
         save(
           `exercise:${id}`,
+          ["name"],
           () => db.updateCustomExercise(id, { name: cleaned }),
           patchExercise(id, { name: current.name }),
         );
@@ -601,6 +652,7 @@ export function StoreProvider({
         setData(patchExercise(id, { deleted: true }));
         save(
           `exercise:${id}`,
+          ["deleted"],
           () => db.updateCustomExercise(id, { deleted: true }),
           patchExercise(id, { deleted: false }),
         );
@@ -623,6 +675,7 @@ export function StoreProvider({
         setData((d) => ({ ...d, variations: [...d.variations, variation] }));
         save(
           `variation:${variation.id}`,
+          "insert",
           () => db.insertVariation(variation),
           (d) => ({
             ...d,
@@ -648,6 +701,7 @@ export function StoreProvider({
         setData(patchVariation(id, { name: cleaned }));
         save(
           `variation:${id}`,
+          ["name"],
           () => db.updateVariation(id, { name: cleaned }),
           patchVariation(id, { name: current.name }),
         );
@@ -659,6 +713,7 @@ export function StoreProvider({
         setData(patchVariation(id, { deleted: true }));
         save(
           `variation:${id}`,
+          ["deleted"],
           () => db.updateVariation(id, { deleted: true }),
           patchVariation(id, { deleted: false }),
         );
@@ -697,6 +752,7 @@ export function StoreProvider({
         setData(setTemplates((ts) => ts.filter((t) => t.id !== id)));
         save(
           `template:${id}`,
+          "all",
           () => db.deleteTemplate(id),
           setTemplates((ts) =>
             ts.some((t) => t.id === id) ? ts : [...ts, current],
@@ -732,6 +788,7 @@ export function StoreProvider({
           setData(markUsed(startedAt));
           save(
             `template:${templateId}`,
+            ["lastUsedAt"],
             () => db.updateTemplate(templateId, { lastUsedAt: startedAt }),
             markUsed(template.lastUsedAt),
             {
@@ -990,6 +1047,8 @@ export function StoreProvider({
         historyEdits.current += 1;
         save(
           `workout:${id}`,
+          // Only the exercises can change once a workout is saved.
+          "all",
           () =>
             db.updateWorkoutExercises(id, cleaned).finally(() => {
               historyEdits.current += 1;
@@ -1011,6 +1070,7 @@ export function StoreProvider({
         historyEdits.current += 1;
         save(
           `workout:${id}`,
+          "all",
           () =>
             db.deleteWorkout(id).finally(() => {
               historyEdits.current += 1;
