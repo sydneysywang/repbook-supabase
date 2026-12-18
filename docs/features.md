@@ -24,14 +24,18 @@ Status: `[ ]` not started · `[~]` in progress · `[x]` done (task committed on 
 
 ## How to fix a GitHub issue
 
-One issue per session and branch, with no separate milestone session. Take the first unticked issue in [Issue fix order](#issue-fix-order). Prompt: **"Fix issue #<number>."**
+One issue per session, with no separate milestone session. Take the first unticked issue in [Issue fix order](#issue-fix-order). Prompt: **"Fix issue #<number>."**
 
-1. **Build:** in a fresh session, Claude reads the issue, creates `fix/<number>-<short-name>` from an up-to-date `main`, builds the fix, ticks the issue in [Issue fix order](#issue-fix-order) and commits it.
+An ungrouped issue gets its own `fix/<number>-<short-name>` branch and PR. Issues in a **PR group** (a group line in [Issue fix order](#issue-fix-order) names the branch) share that branch and one PR, the same way a feature's tasks do.
+
+1. **Build:** in a fresh session, Claude reads the issue and gets its branch: for an ungrouped issue or the first issue of a group, it creates the branch from an up-to-date `main`; later issues of a group reuse the group's branch (`git switch <branch> && git pull`). It builds the fix, ticks the issue in [Issue fix order](#issue-fix-order) and commits it.
 2. **Automated checks:** `npm run lint`, `npm run build` and `npm test`.
-3. **Review:** Claude runs the `ai-code-reviewer` agent on the whole branch. (Docs-only branches skip this.)
+3. **Review:** Claude runs the `ai-code-reviewer` agent on the whole branch; for an issue in a PR group, only on this issue's commits (`git diff <last commit before this issue>..HEAD`), since the earlier issues were already reviewed. (Docs-only branches skip this.)
 4. **Fix the findings:** Claude confirms each finding is real, fixes the Critical and Warning ones, and lists the Suggestions for you to decide. It repeats step 2, commits, and pushes the branch as a backup.
-5. **Check it works:** Claude goes through the issue's "Done when" list and fixes anything that fails on the same branch. After any fix, it repeats step 2, commits and pushes, then checks again. Once everything passes and the working tree is clean, it stops, lists what to check in the browser, and asks you to confirm before it opens a PR.
-6. **PR:** if your check finds a problem, Claude fixes it and repeats step 5 before asking again. Once you've checked it and say so, Claude opens the PR with `Closes #<number>` in the description. CI runs on it once issue #7 adds it. You review and merge.
+5. **Check it works:** Claude goes through the issue's "Done when" list and fixes anything that fails on the same branch. After any fix, it repeats step 2, commits and pushes, then checks again. Once everything passes and the working tree is clean, it stops and lists what to check in the browser.
+   - **Ungrouped issue, or the last issue of a group:** it also asks you to confirm before it opens a PR. For the last issue of a group, it first re-checks the "Done when" list of **every** issue in the group (a later fix can break an earlier one).
+   - **Any other issue of a group:** it stops there, without asking about a PR. The next issue of the group starts in a fresh session.
+6. **PR:** if your check finds a problem, Claude fixes it and repeats step 5 before asking again. Once you've checked it and say so, Claude opens the PR with one `Closes #<number>` line per issue in the description (GitHub only closes issues that each have their own keyword). CI runs on it once issue #7 adds it. You review and merge.
 
 ---
 
@@ -197,18 +201,23 @@ Branch: `docs/readme`
 
 ## Issue fix order
 
-Open issues from the 2026-12-16 audit and earlier, in the order to fix them. Start each one in a fresh session with **"Fix issue #<number>."** Take the first unticked one; the fix's branch ticks it, so it's ticked on `main` once its PR is merged. Data loss comes first, then medium bugs, then groundwork, then polish.
+Open issues from the 2026-12-16 audit and earlier, in the order to fix them. Start each one in a fresh session with **"Fix issue #<number>."** Take the first unticked one; the fix's branch ticks it, so it's ticked on `main` once its PR is merged. A **PR group** line under a heading means the listed issues share one branch and one PR (see [How to fix a GitHub issue](#how-to-fix-a-github-issue)); every other issue gets its own. While a group is in progress, its ticks are only on the group's branch: read this list there to find the next issue. Data loss comes first, then medium bugs, then groundwork, then polish.
 
 **1. Safety net**
 - [x] #6 Vitest unit tests (includes the "Lat Pull Down" duplicate-name fix)
 
 **2. Data loss or misleading the user (priority: high)**
+
 - [x] #12 Unsaved sets lost after a session timeout; Sign out ends every device
+
+PR group A · branch `fix/data-safety` · closes #13, #1, #2
 - [ ] #13 A later successful save hides an earlier failed one (before #8)
 - [ ] #1 Template edits lost from two tabs (includes refreshing exercises and variations on tab return)
 - [ ] #2 Being offline looks like being signed out
 
 **3. Medium**
+
+PR group B · branch `fix/medium-bugs` · closes #3, #14, #5, #4 (start after group A is merged: #3 reuses #1's conflict handling)
 - [ ] #3 Past workout edits lost from two tabs (after #1: reuses its conflict handling)
 - [ ] #14 Finishing on two screens saves the workout twice
 - [ ] #5 Return to the original page after signing in
