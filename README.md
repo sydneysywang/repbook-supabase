@@ -93,7 +93,14 @@ Afterwards, **Table Editor** in the dashboard shows five tables (`custom_exercis
 
 Dashboard → **Authentication → URL Configuration** → set **Site URL** to `http://localhost:3000` and save. Confirmation and password-reset emails link back to this address.
 
-Leave **Confirm email** on (the default, under **Authentication → Sign In / Providers → Email**): new accounts confirm by email before signing in. The default email templates work; open the link in the same browser you signed up in.
+Leave **Confirm email** on (the default, under **Authentication → Sign In / Providers → Email**): new accounts confirm by email before signing in.
+
+Then, under **Authentication → Emails**, change the link in two templates (keep the rest of the text):
+
+- **Confirm signup:** `<a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email">Confirm your email</a>`
+- **Reset password:** `<a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery">Reset your password</a>`
+
+With these links the one-time token is only used when you click **Confirm** on Repbook's page, so email security scanners that open every link can't use it up, and the link works in any browser. (The default templates also work, but Supabase uses the token as soon as the link is opened, and the link must be opened in the browser you signed up in.)
 
 ### 7. Start the app
 

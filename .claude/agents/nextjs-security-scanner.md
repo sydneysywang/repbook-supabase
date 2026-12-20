@@ -60,8 +60,8 @@ Confirm each of these against the code, because the code may have changed since 
   - nothing in the browser holds a key stronger than the publishable/anon key;
   - inserts never send `user_id`, and no query trusts a client-supplied owner;
   - ownership is enforced by RLS, not only by a client-side filter. If a `lib/db.ts` query adds `.eq("user_id", …)` as its only protection, check whether RLS backs it. Policy depth (missing `with check`, grants, etc.) belongs to the `supabase-security-scanner` agent: mention it, and point there for anything beyond that.
-- Server-side code to audit closely: `proxy.ts` + `lib/supabase/proxy.ts` (optimistic redirects), `app/auth/confirm/route.ts` (the only route handler), `lib/auth.ts` (`getCurrentUser`, `requireUser`), `app/(app)/layout.tsx` (the real auth check), `lib/supabase/server.ts`. Server auth must use `getClaims()`, never `getSession()`.
-- At the time of writing there were no `"use server"` files. If any exist now, apply the Server Actions checks in full.
+- Server-side code to audit closely: `proxy.ts` + `lib/supabase/proxy.ts` (optimistic redirects), `app/auth/confirm/page.tsx` + `app/auth/confirm/actions.ts` (email-link page; the token exchange is a Server Action, there are no route handlers), `lib/auth.ts` (`getCurrentUser`, `requireUser`), `app/(app)/layout.tsx` (the real auth check), `lib/supabase/server.ts`. Server auth must use `getClaims()`, never `getSession()`.
+- At the time of writing the only `"use server"` file was `app/auth/confirm/actions.ts` (it signs the user in, so it has no user check by design). If others exist now, apply the Server Actions checks in full.
 - Dynamic routes (`app/(app)/history/[id]`, `app/(app)/templates/[id]`, …) are client components that read the id with `useParams`. Check that an unknown or someone else's id shows "not found" and never someone else's data.
 
 ## What to check
@@ -78,7 +78,7 @@ Confirm each of these against the code, because the code may have changed since 
    - Whether `server-only` marks modules that must never reach the client (`lib/auth.ts`, `lib/supabase/server.ts`), and whether any client file imports them.
 3. **Server Actions and route handlers that don't re-check.**
    - Every `"use server"` file and inline action: does it re-check the user (`getClaims()`) and their right to this specific action, rather than relying on the page or layout check? Are its arguments validated? Are its return values minimal?
-   - Every `route.ts`: does it verify the user and validate its inputs (query params, body, headers)? In `app/auth/confirm/route.ts` in particular: is the `next`/redirect parameter checked, so it can't send users to another site (open redirect)? Are `type` and `token_hash` validated? Does it avoid state changes on GET beyond the intended token exchange?
+   - Every `route.ts`: does it verify the user and validate its inputs (query params, body, headers)? In `app/auth/confirm/actions.ts` in particular (the form data replaces the old query params): is `next` checked (`safeNext` in `lib/confirm-link.ts`), so it can't send users to another site (open redirect)? Are `type` and `token_hash` validated? Does opening `/auth/confirm` (GET) stay free of state changes, with the token used only on the POST?
    - `proxy.ts`: it should do only optimistic redirects. Confirm the real check is `requireUser()` in the layout, and that no page or data path relies on `proxy.ts` alone. Look at the matcher for paths that skip the session refresh by mistake.
    - Side effects during render (for example sign-out or writes in a component body or on a GET).
    - `next.config.*`: `experimental.serverActions.allowedOrigins`, `experimental.taint`, `env`, headers.
