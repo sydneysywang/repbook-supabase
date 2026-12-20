@@ -40,7 +40,7 @@ The self-service sign-up page (`app/auth/sign-up`, `components/sign-up-form.tsx`
 
 ## Run it locally
 
-Repbook runs locally only, at http://localhost:3000. There's no deployed version.
+Repbook is developed locally, at http://localhost:3000. A deployed version runs on Vercel at https://repbook-supabase.vercel.app (every merge to `main` deploys automatically).
 
 ### 1. Prerequisites
 
