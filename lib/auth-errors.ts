@@ -24,6 +24,32 @@ export function isNetworkError(error: unknown): boolean {
   return error instanceof TypeError;
 }
 
+/**
+ * Digest of the error thrown when the server can't reach Supabase to check
+ * the session (see getCurrentUser() in lib/auth.ts). Next.js keeps a digest
+ * already set on a thrown error and, unlike the message, passes it to error
+ * boundaries in production too, so app/error.tsx can tell "offline" apart
+ * from a bug.
+ */
+export const OFFLINE_DIGEST = "repbook-offline";
+
+/** An error for "can't reach the server", tagged with OFFLINE_DIGEST. */
+export function offlineError(cause: unknown): Error {
+  return Object.assign(new Error("Can't reach the server.", { cause }), {
+    digest: OFFLINE_DIGEST,
+  });
+}
+
+/** True for an error made by offlineError() (also after crossing to the client). */
+export function isOfflineError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "digest" in error &&
+    error.digest === OFFLINE_DIGEST
+  );
+}
+
 /** Turns a Supabase Auth (or network) error into a short, plain message. */
 export function friendlyAuthError(error: unknown): string {
   if (isAuthError(error)) {

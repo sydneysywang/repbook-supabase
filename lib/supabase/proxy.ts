@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isNetworkError } from "../auth-errors";
 import { hasEnvVars } from "../utils";
 
 export async function updateSession(request: NextRequest) {
@@ -44,8 +45,13 @@ export async function updateSession(request: NextRequest) {
 
   // IMPORTANT: If you remove getClaims() and you use server-side rendering
   // with the Supabase client, your users may be randomly logged out.
-  const { data } = await supabase.auth.getClaims();
+  const { data, error } = await supabase.auth.getClaims();
   const user = data?.claims;
+
+  // Supabase unreachable (e.g. an expired access token that couldn't be
+  // refreshed): the session may be fine, so don't guess either way. The page
+  // itself shows a connection message (app/error.tsx).
+  if (error && isNetworkError(error)) return supabaseResponse;
 
   // Optimistic redirects only: the real check is requireUser() in
   // app/(app)/layout.tsx, and RLS guards the data.
