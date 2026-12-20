@@ -45,7 +45,7 @@ Repbook is a calm, simple workout logger. It's a practice project for the Turing
 
 ### Migrations: every database change is a file
 
-- **Every change to the database structure** (new table, column, index, constraint, trigger, function, RLS policy) is a new file in `supabase/migrations/`, made with `npx supabase migration new <snake_case_name>` and applied with `npx supabase db push --remote`. Each new table also needs `grant select, insert, update, delete … to authenticated` in its migration (the project doesn't grant it automatically). Never change the schema in the dashboard; never edit a migration that has been pushed (write a new one).
+- **Every change to the database structure** (new table, column, index, constraint, trigger, function, RLS policy) is a new file in `supabase/migrations/`, made with `npx supabase migration new <snake_case_name>` and applied with `npx supabase db push --remote`. Each new table also needs `grant select, insert, update, delete … to authenticated` in its migration (the project doesn't grant it automatically), and nothing more: also `revoke truncate, references, trigger … from authenticated` (RLS doesn't cover `truncate`). Never change the schema in the dashboard; never edit a migration that has been pushed (write a new one).
 - In the same commit, update the **Database schema** section of `DESIGN.md` so it matches.
 
 ### Access rules (RLS)
