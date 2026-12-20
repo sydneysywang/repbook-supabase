@@ -23,7 +23,8 @@ Repbook is a calm, simple workout logger. It's a practice project for the Turing
 - **One PR per feature, issue group or ungrouped issue**, opened only after its milestone check (feature) or "Done when" lists (issue, or every issue of the group) pass. **Never open a PR until the user has checked it in the browser and explicitly says to**; then open it with `gh pr create`. The user merges.
 - **Ask before adding any library.** Already approved: everything in `package.json` (the Next.js + Supabase starter's set plus the `supabase` CLI).
 - `.npmrc` sets `min-release-age=7`: npm won't install versions published less than 7 days ago. That's why `next` is pinned to 16.4.6.
-- Runs locally only: `npm run dev` at http://localhost:3000. No deployment step, no public URL.
+- Develop locally: `npm run dev` at http://localhost:3000.
+- **Deployed on Vercel** (project `repbook-supabase`, linked to this GitHub repo): every merge to `main` deploys to production at https://repbook-supabase.vercel.app; every pushed branch gets a preview deployment (behind Vercel Authentication). Previews and production use the same Supabase project. The app needs only `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in Vercel; never add the Supabase secret/service-role key, JWT secret or database password there.
 - Before finishing any task or issue: `npm run lint`, `npm run build` and `npm test` pass.
 - Git history: the repo starts with the starter's "Initial commit from Create Next App", then the Session 0 setup commit (docs, versions, Supabase CLI). Those two were force-pushed once to the course repo; from then on `main` only changes through merged PRs. Never force-push `main`.
 
@@ -44,7 +45,7 @@ Repbook is a calm, simple workout logger. It's a practice project for the Turing
 
 ### Migrations: every database change is a file
 
-- **Every change to the database structure** (new table, column, index, constraint, trigger, function, RLS policy) is a new file in `supabase/migrations/`, made with `npx supabase migration new <snake_case_name>` and applied with `npx supabase db push --remote`. Each new table also needs `grant select, insert, update, delete … to authenticated` in its migration (the project doesn't grant it automatically). Never change the schema in the dashboard; never edit a migration that has been pushed (write a new one).
+- **Every change to the database structure** (new table, column, index, constraint, trigger, function, RLS policy) is a new file in `supabase/migrations/`, made with `npx supabase migration new <snake_case_name>` and applied with `npx supabase db push --remote`. Each new table also needs `grant select, insert, update, delete … to authenticated` in its migration (the project doesn't grant it automatically), and nothing more: also `revoke truncate, references, trigger … from authenticated` (RLS doesn't cover `truncate`). Never change the schema in the dashboard; never edit a migration that has been pushed (write a new one).
 - In the same commit, update the **Database schema** section of `DESIGN.md` so it matches.
 
 ### Access rules (RLS)
