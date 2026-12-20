@@ -33,6 +33,13 @@ export function isNetworkError(error: unknown): boolean {
  */
 export const OFFLINE_DIGEST = "repbook-offline";
 
+/**
+ * Request header the proxy adds when it couldn't reach Supabase, so
+ * getCurrentUser() fails fast instead of waiting out a second round of
+ * refresh retries (about 25 s each).
+ */
+export const OFFLINE_HEADER = "x-repbook-offline";
+
 /** An error for "can't reach the server", tagged with OFFLINE_DIGEST. */
 export function offlineError(cause: unknown): Error {
   return Object.assign(new Error("Can't reach the server.", { cause }), {

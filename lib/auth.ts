@@ -1,7 +1,12 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
-import { isNetworkError, offlineError } from "@/lib/auth-errors";
+import {
+  isNetworkError,
+  OFFLINE_HEADER,
+  offlineError,
+} from "@/lib/auth-errors";
 import { createClient } from "@/lib/supabase/server";
 
 export type CurrentUser = {
@@ -16,9 +21,13 @@ export type CurrentUser = {
  *
  * Throws offlineError() when Supabase can't be reached (e.g. an expired
  * access token that couldn't be refreshed): the session may be fine, so
- * app/error.tsx shows a connection message instead of the login page.
+ * app/error.tsx shows a connection message instead of the login page. If
+ * the proxy already found Supabase unreachable, throws without trying again.
  */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+  if ((await headers()).has(OFFLINE_HEADER)) {
+    throw offlineError("The proxy couldn't reach Supabase.");
+  }
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getClaims();
   const claims = data?.claims;
