@@ -15,6 +15,13 @@
 // and edits are saved a moment after typing stops (debounced). Finishing it
 // saves the workout to history first and only then ends the active one; if
 // that save fails, the workout comes back on screen.
+//
+// Template edits carry the version (`updatedAt`) they were made from: if the
+// template changed in another tab or device meanwhile, nothing is
+// overwritten. The screen takes the latest version and the edits go back to
+// the form, merged onto it (lib/save-queue.ts → mergeEdits), to check and
+// save again. Templates, custom exercises and variations are read again when
+// the browser tab is shown, except items with unsaved edits or a queued save.
 
 import {
   createContext,
@@ -27,7 +34,13 @@ import {
 } from "react";
 
 import * as db from "@/lib/db";
-import { canTick, parseNumber, type DraftExercise } from "@/lib/drafts";
+import { mergeEdits, redoes, type Covers } from "@/lib/save-queue";
+import {
+  canTick,
+  parseNumber,
+  useHasDraft,
+  type DraftExercise,
+} from "@/lib/drafts";
 import { BUILT_IN_EXERCISES, isBuiltInId } from "@/lib/exercise-library";
 import {
   clearWorkoutBackup,
@@ -119,11 +132,15 @@ export type Store = {
     input: TemplateInput,
     options?: SaveOptions,
   ) => Result<Template>;
-  /** Checks the template rules, then saves the changes. */
+  /**
+   * Checks the template rules, then saves the changes. If the template
+   * changed elsewhere meanwhile, the latest version is shown and
+   * `onConflict` gets the edits merged onto it (or `onSaveFailed` runs).
+   */
   updateTemplate: (
     id: string,
     input: TemplateInput,
-    options?: SaveOptions,
+    options?: TemplateSaveOptions,
   ) => Result;
   /** Saves a copy named "<name> (copy)" (numbered if taken). */
   cloneTemplate: (id: string) => Result<Template>;
@@ -201,13 +218,55 @@ export type SaveOptions = {
   onSaved?: () => void;
 };
 
+export type TemplateSaveOptions = SaveOptions & {
+  /**
+   * The template changed elsewhere, so the save didn't go through: `merged`
+   * is the user's edits on top of its `latest` version (to put back in the
+   * form). Not called when the edits add nothing to the latest version.
+   */
+  onConflict?: (merged: Template, latest: Template) => void;
+  /**
+   * The saved version the edits started from (e.g. when a form's draft was
+   * started); defaults to the one on screen.
+   */
+  from?: Template;
+};
+
+type ItemSaveOptions = SaveOptions & {
+  /** Instead of the rollback when the item is gone from the database. */
+  ifMissing?: (data: Data) => Data;
+  /**
+   * Instead of the rollback when the item changed elsewhere (a
+   * db.ConflictError). `base` is what this edit started from; `resolve` gets
+   * the latest version and the oldest failed edit's `base`, gives the edits
+   * back, and returns the change that shows the latest version and whether
+   * edits went back to a form (which decides the message).
+   */
+  ifConflict?: {
+    base: unknown;
+    resolve: (
+      latest: unknown,
+      base: unknown,
+    ) => { update: (data: Data) => Data; keptEdits: boolean };
+  };
+};
+
+/** A save that failed and that no later save has redone yet. */
+type FailedSave = {
+  covers: Covers;
+  error: unknown;
+  /** Puts this save's fields back as they were before it. */
+  rollback: (data: Data) => Data;
+  options?: ItemSaveOptions;
+};
+
 /** The saves still running for one item, oldest first. */
 type ItemQueue = {
   /** Resolves when the last queued save has finished. */
   tail: Promise<void>;
   waiting: number;
-  /** Set by a failed save: back to the item's last saved state. */
-  restore: ((data: Data) => Data) | null;
+  /** Failed saves no later success has redone, oldest first. */
+  failed: FailedSave[];
 };
 
 const StoreContext = createContext<Store | null>(null);
@@ -218,6 +277,12 @@ const EMPTY: Data = {
   templates: [],
   workouts: [],
 };
+
+/** What a template edit changes, for merging after a conflict. */
+const TEMPLATE_MERGE_FIELDS = ["name", "defaultRestSeconds", "exercises"] as const;
+
+/** The template fields a template edit saves (never `lastUsedAt`). */
+const TEMPLATE_EDIT_FIELDS = [...TEMPLATE_MERGE_FIELDS, "updatedAt"] as const;
 
 /** Edits to the active workout are saved this long after the last change. */
 const WORKOUT_SAVE_DELAY_MS = 600;
@@ -245,6 +310,17 @@ export function StoreProvider({
     null,
   );
   const queues = useRef(new Map<string, ItemQueue>());
+  /** Bumped when a save is queued and when it settles (see `refreshLibrary`). */
+  const saveEvents = useRef(0);
+  /**
+   * Each template's `updatedAt` as last confirmed by the database (not the
+   * screen's, which runs ahead of failed saves): template edits only go
+   * through while the row still has it.
+   */
+  const templateVersions = useRef(new Map<string, string>());
+  /** True once the first load has put the user's data on screen. */
+  const loaded = useRef(false);
+  const hasDraft = useHasDraft();
   /** `data.workouts`, for the workout sync (which runs outside renders). */
   const history = useRef<Workout[]>([]);
   /**
@@ -304,6 +380,10 @@ export function StoreProvider({
           ]);
         if (cancelled) return;
         setData({ customExercises, variations, templates, workouts });
+        templateVersions.current = new Map(
+          templates.map((t) => [t.id, t.updatedAt]),
+        );
+        loaded.current = true;
         // Before the workout: one already in history (a Finish that saved it
         // but couldn't delete the active one) is ended, not shown again.
         history.current = workouts;
@@ -319,68 +399,164 @@ export function StoreProvider({
     };
   }, [loadAttempt, workoutSync]);
 
+  /**
+   * Reads templates, custom exercises and variations again (e.g. changed in
+   * another tab or on another device), when the browser tab is shown. Items
+   * with a queued save, and templates with unsaved edits in a form, keep
+   * this screen's version: the form saves against the version it started
+   * from, so a change made elsewhere is caught, not overwritten. A read that
+   * overlapped a save is dropped (it may predate the save).
+   */
+  const refreshLibrary = useCallback(async () => {
+    if (!loaded.current) return;
+    const before = saveEvents.current;
+    let fresh: [Exercise[], Variation[], Template[]];
+    try {
+      fresh = await Promise.all([
+        db.listCustomExercises(),
+        db.listVariations(),
+        db.listTemplates(),
+      ]);
+    } catch {
+      return; // Not worth a message: the screen still has its data.
+    }
+    if (saveEvents.current !== before) return;
+    const [customExercises, variations, templates] = fresh;
+    const queued = (key: string) => queues.current.has(key);
+    const keepTemplate = (id: string) =>
+      queued(`template:${id}`) || hasDraft(`template:${id}`);
+    for (const t of templates) {
+      if (!keepTemplate(t.id)) templateVersions.current.set(t.id, t.updatedAt);
+    }
+    setData((d) => ({
+      ...d,
+      customExercises: withFresh(d.customExercises, customExercises, (id) =>
+        queued(`exercise:${id}`),
+      ),
+      variations: withFresh(d.variations, variations, (id) =>
+        queued(`variation:${id}`),
+      ),
+      templates: withFresh(d.templates, templates, keepTemplate),
+    }));
+  }, [hasDraft]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void refreshLibrary();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [refreshLibrary]);
+
   const retryLoad = useCallback(() => {
     setLoad({ status: "loading" });
     setLoadAttempt((n) => n + 1);
   }, []);
 
   /**
-   * Queues a save for one item (`key`, e.g. "template:<id>"). `rollback` puts
-   * the item back as it was before this change. When the last queued save for
-   * the item has finished and any save since the last success failed, the
-   * item goes back to its state after that success, and the error is shown.
+   * Queues a save for one item (`key`, e.g. "template:<id>"). `covers` says
+   * what the save writes; `rollback` puts those fields back as they were
+   * before this change. A later success clears an earlier failure only if it
+   * redoes it (see `redoes`): a partial save, like marking a template used,
+   * never hides a failed edit. When the item's last queued save has finished,
+   * every failure left is rolled back (newest first), each failed save's
+   * `onSaveFailed` runs and the error is shown.
    */
   const save = useCallback(
     (
       key: string,
+      covers: Covers,
       write: () => Promise<void>,
       rollback: (data: Data) => Data,
-      options?: SaveOptions & {
-        /** Instead of the rollback when the item is gone from the database. */
-        ifMissing?: (data: Data) => Data;
-      },
+      options?: ItemSaveOptions,
     ) => {
       const queue: ItemQueue = queues.current.get(key) ?? {
         tail: Promise.resolve(),
         waiting: 0,
-        restore: null,
+        failed: [],
       };
       queues.current.set(key, queue);
       queue.waiting += 1;
+      saveEvents.current += 1;
       queue.tail = queue.tail.then(async () => {
-        let error: unknown = null;
         try {
           await write();
-          // Saved: the item's last saved state is now this change.
-          queue.restore = null;
+          // Saved: failures this save wrote over no longer matter.
+          queue.failed = queue.failed.filter((f) => !redoes(covers, f.covers));
         } catch (caught) {
-          error = caught ?? new Error("Save failed");
-          // The first failure since the last success knows that state.
-          queue.restore ??= rollback;
+          queue.failed.push({
+            covers,
+            error: caught ?? new Error("Save failed"),
+            rollback,
+            options,
+          });
         }
         queue.waiting -= 1;
+        saveEvents.current += 1;
         if (queue.waiting > 0) return; // A later save decides.
         queues.current.delete(key);
-        if (error === null) {
+        const failed = queue.failed;
+        if (failed.length === 0) {
           options?.onSaved?.();
           return;
         }
-        const restore = queue.restore;
-        if (!restore) return;
-        const missing =
-          error instanceof db.DbError && error.kind === "missing";
-        if (missing && options?.ifMissing) {
+        // A failed insert makes later saves fail as "missing": the item was
+        // never saved, not deleted on another device.
+        const insert = failed.find((f) => f.covers === "insert");
+        const gone = insert
+          ? undefined
+          : failed.find(
+              (f) =>
+                f.error instanceof db.DbError &&
+                f.error.kind === "missing" &&
+                f.options?.ifMissing,
+            );
+        let keptEdits = false;
+        const conflict = failed.findLast(
+          (f) => f.error instanceof db.ConflictError && f.options?.ifConflict,
+        );
+        if (gone?.options?.ifMissing) {
           // Deleted elsewhere: nothing to save the edits into.
-          setData(options.ifMissing);
+          setData(gone.options.ifMissing);
+        } else if (!insert && conflict) {
+          // Changed elsewhere: the other failures roll back as usual; the
+          // edits go back to the form on top of the latest version, which
+          // the screen shows instead of rolling back to an older one.
+          const edits = failed.filter((f) => f.options?.ifConflict);
+          const others = failed.filter((f) => !f.options?.ifConflict);
+          setData((d) => others.reduceRight((acc, f) => f.rollback(acc), d));
+          for (const f of others) f.options?.onSaveFailed?.();
+          const newest = edits[edits.length - 1].options!.ifConflict!;
+          const oldest = edits[0].options!.ifConflict!;
+          const resolved = newest.resolve(
+            (conflict.error as db.ConflictError<unknown>).latest,
+            oldest.base,
+          );
+          keptEdits = resolved.keptEdits;
+          setData(resolved.update);
         } else {
-          setData(restore);
-          options?.onSaveFailed?.();
+          setData((d) => failed.reduceRight((acc, f) => f.rollback(acc), d));
+          // Oldest first, so the newest edits are the ones brought back.
+          for (const f of failed) f.options?.onSaveFailed?.();
         }
+        // A timed-out session wins (signing in again fixes the rest), then
+        // what the screen shows: gone, never saved, or the newest failure.
+        const session = failed.find(
+          (f) => f.error instanceof db.DbError && f.error.kind === "session",
+        );
+        const cause =
+          session ?? gone ?? insert ?? conflict ?? failed[failed.length - 1];
         setSaveProblem(
-          await describeFailure(error, "save").catch(() => ({
-            kind: "failed" as const,
-            message: "Couldn't save your change. Please try again.",
-          })),
+          cause === conflict && !keptEdits
+            ? {
+                kind: "failed",
+                message:
+                  "This template was changed in another tab, so your change wasn't saved. Its latest version is shown: try again if it's still needed.",
+              }
+            : await describeFailure(cause.error, "save").catch(() => ({
+                kind: "failed" as const,
+                message: "Couldn't save your change. Please try again.",
+              })),
         );
       });
     },
@@ -455,7 +631,11 @@ export function StoreProvider({
       setData(setTemplates((ts) => [...ts, template]));
       save(
         `template:${template.id}`,
-        () => db.insertTemplate(template),
+        "insert",
+        async () => {
+          await db.insertTemplate(template);
+          templateVersions.current.set(template.id, template.updatedAt);
+        },
         setTemplates((ts) => ts.filter((t) => t.id !== template.id)),
         options,
       );
@@ -486,7 +666,7 @@ export function StoreProvider({
     const updateTemplate = (
       id: string,
       input: TemplateInput,
-      options?: SaveOptions,
+      options?: TemplateSaveOptions,
     ): Result => {
       const current = templateById(id);
       if (!current) return fail("That template no longer exists.");
@@ -500,6 +680,9 @@ export function StoreProvider({
         defaultRestSeconds === current.defaultRestSeconds &&
         JSON.stringify(exercises) === JSON.stringify(current.exercises);
       if (unchanged) return ok(undefined);
+      // The saved version the edits started from: a form's draft may predate
+      // a change made on this screen since (e.g. updated from a workout).
+      const from = options?.from ?? current;
       const updated: Template = {
         ...current,
         name,
@@ -512,24 +695,75 @@ export function StoreProvider({
       );
       save(
         `template:${id}`,
-        () =>
-          db.updateTemplate(id, {
-            name,
-            defaultRestSeconds,
-            exercises,
-            updatedAt: updated.updatedAt,
-          }),
-        // Back to the saved version, even if a later delete (that also
-        // failed) took it off the screen.
+        TEMPLATE_EDIT_FIELDS,
+        async () => {
+          await db.updateTemplate(
+            id,
+            { name, defaultRestSeconds, exercises, updatedAt: updated.updatedAt },
+            // The version the edits started from. For the one on screen, the
+            // version the database last confirmed (read when the save runs:
+            // an earlier queued save may have moved it). A save that worked
+            // but whose answer was lost leaves that one behind, so the next
+            // edit is reported as a conflict: its edits are still kept.
+            from.updatedAt === current.updatedAt
+              ? (templateVersions.current.get(id) ?? current.updatedAt)
+              : from.updatedAt,
+          );
+          templateVersions.current.set(id, updated.updatedAt);
+        },
+        // Back to the saved version of the edited fields (not lastUsedAt,
+        // which another save may have changed), even if a later delete
+        // (that also failed) took it off the screen.
         setTemplates((ts) =>
           ts.some((t) => t.id === id)
-            ? ts.map((t) => (t.id === id ? current : t))
+            ? ts.map((t) =>
+                t.id === id
+                  ? {
+                      ...t,
+                      name: current.name,
+                      defaultRestSeconds: current.defaultRestSeconds,
+                      exercises: current.exercises,
+                      updatedAt: current.updatedAt,
+                    }
+                  : t,
+              )
             : [...ts, current],
         ),
         {
           ...options,
           // Deleted on another device: take it off this screen too.
           ifMissing: setTemplates((ts) => ts.filter((t) => t.id !== id)),
+          // Changed in another tab or on another device: show its latest
+          // version and give the edits back, merged onto it.
+          ifConflict: {
+            base: from,
+            resolve: (latest, base) => {
+              const theirs = latest as Template;
+              templateVersions.current.set(id, theirs.updatedAt);
+              const update = setTemplates((ts) =>
+                ts.some((t) => t.id === id)
+                  ? ts.map((t) => (t.id === id ? theirs : t))
+                  : [...ts, theirs],
+              );
+              // No form to give the edits back to (e.g. updated from a
+              // finished workout): offer the choice again.
+              if (!options?.onConflict) {
+                options?.onSaveFailed?.();
+                return { update, keptEdits: false };
+              }
+              const merged = mergeEdits(
+                base as Template,
+                updated,
+                theirs,
+                TEMPLATE_MERGE_FIELDS,
+              );
+              const addsNothing = TEMPLATE_MERGE_FIELDS.every(
+                (f) => JSON.stringify(merged[f]) === JSON.stringify(theirs[f]),
+              );
+              if (!addsNothing) options.onConflict(merged, theirs);
+              return { update, keptEdits: !addsNothing };
+            },
+          },
         },
       );
       return ok(undefined);
@@ -563,6 +797,7 @@ export function StoreProvider({
         }));
         save(
           `exercise:${exercise.id}`,
+          "insert",
           () => db.insertCustomExercise(exercise),
           (d) => ({
             ...d,
@@ -587,6 +822,7 @@ export function StoreProvider({
         setData(patchExercise(id, { name: cleaned }));
         save(
           `exercise:${id}`,
+          ["name"],
           () => db.updateCustomExercise(id, { name: cleaned }),
           patchExercise(id, { name: current.name }),
         );
@@ -601,6 +837,7 @@ export function StoreProvider({
         setData(patchExercise(id, { deleted: true }));
         save(
           `exercise:${id}`,
+          ["deleted"],
           () => db.updateCustomExercise(id, { deleted: true }),
           patchExercise(id, { deleted: false }),
         );
@@ -623,6 +860,7 @@ export function StoreProvider({
         setData((d) => ({ ...d, variations: [...d.variations, variation] }));
         save(
           `variation:${variation.id}`,
+          "insert",
           () => db.insertVariation(variation),
           (d) => ({
             ...d,
@@ -648,6 +886,7 @@ export function StoreProvider({
         setData(patchVariation(id, { name: cleaned }));
         save(
           `variation:${id}`,
+          ["name"],
           () => db.updateVariation(id, { name: cleaned }),
           patchVariation(id, { name: current.name }),
         );
@@ -659,6 +898,7 @@ export function StoreProvider({
         setData(patchVariation(id, { deleted: true }));
         save(
           `variation:${id}`,
+          ["deleted"],
           () => db.updateVariation(id, { deleted: true }),
           patchVariation(id, { deleted: false }),
         );
@@ -697,6 +937,7 @@ export function StoreProvider({
         setData(setTemplates((ts) => ts.filter((t) => t.id !== id)));
         save(
           `template:${id}`,
+          "all",
           () => db.deleteTemplate(id),
           setTemplates((ts) =>
             ts.some((t) => t.id === id) ? ts : [...ts, current],
@@ -732,6 +973,7 @@ export function StoreProvider({
           setData(markUsed(startedAt));
           save(
             `template:${templateId}`,
+            ["lastUsedAt"],
             () => db.updateTemplate(templateId, { lastUsedAt: startedAt }),
             markUsed(template.lastUsedAt),
             {
@@ -990,6 +1232,8 @@ export function StoreProvider({
         historyEdits.current += 1;
         save(
           `workout:${id}`,
+          // Only the exercises can change once a workout is saved.
+          "all",
           () =>
             db.updateWorkoutExercises(id, cleaned).finally(() => {
               historyEdits.current += 1;
@@ -1011,6 +1255,7 @@ export function StoreProvider({
         historyEdits.current += 1;
         save(
           `workout:${id}`,
+          "all",
           () =>
             db.deleteWorkout(id).finally(() => {
               historyEdits.current += 1;
@@ -1073,6 +1318,12 @@ async function describeFailure(
         kind: "failed",
         message: `${what} It has been deleted, maybe on another device.`,
       };
+    case "conflict":
+      return {
+        kind: "failed",
+        message:
+          "This template was changed in another tab. Your edits are kept: check them and save again.",
+      };
     case "rule":
       // The database's 20-template trigger (e.g. one added on another device).
       if (error instanceof Error && /template limit/i.test(error.message)) {
@@ -1082,6 +1333,29 @@ async function describeFailure(
     default:
       return { kind: "failed", message: `${what} Please try again.` };
   }
+}
+
+/**
+ * A list read again from the database, except items `keep` says to leave as
+ * this screen has them (a queued save, unsaved edits): those stay, even if
+ * the read doesn't have them yet (an insert still saving) or anymore.
+ * Otherwise in the read's order.
+ */
+function withFresh<T extends { id: string }>(
+  local: T[],
+  fresh: T[],
+  keep: (id: string) => boolean,
+): T[] {
+  const localById = new Map(local.map((item) => [item.id, item]));
+  const freshIds = new Set(fresh.map((item) => item.id));
+  return [
+    ...fresh.flatMap((item) => {
+      if (!keep(item.id)) return [item];
+      const mine = localById.get(item.id);
+      return mine ? [mine] : [];
+    }),
+    ...local.filter((item) => keep(item.id) && !freshIds.has(item.id)),
+  ];
 }
 
 /**

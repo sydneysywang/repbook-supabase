@@ -44,6 +44,7 @@ function templateToDraft(template: Template): TemplateDraft {
     name: template.name,
     defaultRestSeconds: template.defaultRestSeconds,
     exercises: toDraftExercises(template.exercises),
+    from: template,
   };
 }
 
@@ -89,8 +90,14 @@ function TemplateFormBody({ templateId }: { templateId?: string }) {
   }
 
   const change = (next: TemplateDraft) => {
-    // Back to the saved version = no unsaved edits.
-    setDraft(sameDraft(next, base) ? null : next);
+    // Back to the saved version = no unsaved edits. `from` is left out: it
+    // records the version the edits started from, which may be older than
+    // the one on screen (e.g. the template was marked used meanwhile).
+    const backToSaved = sameDraft(
+      { ...next, from: undefined },
+      { ...base, from: undefined },
+    );
+    setDraft(backToSaved ? null : next);
     setProblem(null);
   };
 
@@ -98,7 +105,14 @@ function TemplateFormBody({ templateId }: { templateId?: string }) {
     const input = templateInputFromDraft(current);
     // If the save fails after we've left, the edits come back as a draft.
     const edits = current;
-    const options = { onSaveFailed: () => restoreDraft(edits) };
+    const options = {
+      onSaveFailed: () => restoreDraft(edits),
+      // Changed in another tab meanwhile: the edits come back on top of its
+      // latest version, to check and save again.
+      onConflict: (merged: Template, latest: Template) =>
+        restoreDraft({ ...templateToDraft(merged), from: latest }),
+      from: current.from,
+    };
     const result = templateId
       ? store.updateTemplate(templateId, input, options)
       : store.createTemplate(input, options);

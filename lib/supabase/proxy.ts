@@ -1,8 +1,11 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isNetworkError, OFFLINE_HEADER } from "../auth-errors";
 import { hasEnvVars } from "../utils";
 
 export async function updateSession(request: NextRequest) {
+  // Only the proxy sets this header (below); never trust one sent in.
+  request.headers.delete(OFFLINE_HEADER);
   let supabaseResponse = NextResponse.next({
     request,
   });
@@ -44,8 +47,22 @@ export async function updateSession(request: NextRequest) {
 
   // IMPORTANT: If you remove getClaims() and you use server-side rendering
   // with the Supabase client, your users may be randomly logged out.
-  const { data } = await supabase.auth.getClaims();
+  const { data, error } = await supabase.auth.getClaims();
   const user = data?.claims;
+
+  // Supabase unreachable (e.g. an expired access token that couldn't be
+  // refreshed): the session may be fine, so don't guess either way. The page
+  // itself shows a connection message (app/error.tsx); the header tells
+  // getCurrentUser() not to try Supabase a second time.
+  if (error && isNetworkError(error)) {
+    const headers = new Headers(request.headers);
+    headers.set(OFFLINE_HEADER, "1");
+    const response = NextResponse.next({ request: { headers } });
+    supabaseResponse.cookies
+      .getAll()
+      .forEach((cookie) => response.cookies.set(cookie));
+    return response;
+  }
 
   // Optimistic redirects only: the real check is requireUser() in
   // app/(app)/layout.tsx, and RLS guards the data.
