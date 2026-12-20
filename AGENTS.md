@@ -64,7 +64,7 @@ Repbook is a calm, simple workout logger. It's a practice project for the Turing
 - Email + password through Supabase Auth only. Never store or handle passwords ourselves.
 - Public pages: everything under `/auth/*` (`login`, `sign-up`, `sign-up-success`, `forgot-password`, `update-password`, `confirm`, `error`) and the not-found page. Everything else requires a signed-in user.
 - App pages live in the `app/(app)/` route group. Its layout calls `requireUser()` from `lib/auth.ts` inside `<Suspense>` (with Cache Components, reading cookies outside a Suspense boundary is a build error); that's the real check. `proxy.ts` only does optimistic redirects: signed out → `/auth/login`; signed in on login/sign-up → `/`.
-- After sign-out, go to `/auth/login`. The confirmation email link lands on `/auth/confirm`, which shows a "Confirm and sign in" button (the token is only used on that POST, so email scanners can't use it up); it signs the user in and goes to `/`.
+- After sign-out, go to `/auth/login`. The confirmation email link lands on `/auth/confirm`, which signs the user in and goes to `/`.
 
 ## Product rules
 
@@ -144,7 +144,7 @@ Repbook is a calm, simple workout logger. It's a practice project for the Turing
 | Path | What |
 |---|---|
 | `app/(app)/` | Signed-in pages; layout = `requireUser()` + app shell + store provider |
-| `app/auth/` | Starter auth pages (restyled); `confirm/` = email-link page, its button form and `actions.ts` (Server Action that uses the token on a button click, not on GET) |
+| `app/auth/` | Starter auth pages (restyled), `confirm/route.ts` |
 | `lib/supabase/` | Starter Supabase clients (don't edit except proxy redirect rules) |
 | `lib/auth.ts` | `getCurrentUser()`, `requireUser()` (server) |
 | `lib/db.ts` | All table reads/writes; maps snake_case rows ↔ types in `lib/types.ts` |
